@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { users, creditTransactions, requestIdempotency } from "@/db/schema";
-import { eq, desc, sql, and, type SQL } from "drizzle-orm";
+import { eq, desc, sql, and, gt, type SQL } from "drizzle-orm";
 import { CREDIT_PER_IMAGE, CHECKIN_REWARD } from "@/types";
 import { ApiError } from "@/server/http";
 import { shanghaiToday } from "@/lib/shanghai-date";
@@ -54,6 +54,34 @@ export function extractIdempotencyRequestId(
   return match ? match[1] : undefined;
 }
 
+function removePendingReservationBodySql(txId: string): SQL {
+  return sql`CASE
+    WHEN EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) AS elem
+      WHERE elem->>'txId' <> ${txId}::text
+    )
+    THEN jsonb_set(
+      coalesce(${requestIdempotency.responseBody}, '{}'::jsonb),
+      '{pendingReservations}',
+      (
+        SELECT jsonb_agg(elem)
+        FROM jsonb_array_elements(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) AS elem
+        WHERE elem->>'txId' <> ${txId}::text
+      )
+    )
+    ELSE coalesce(${requestIdempotency.responseBody}, '{}'::jsonb) - 'pendingReservations'
+  END`;
+}
+
+function staleIdempotencyRequestError(): ApiError {
+  return new ApiError(
+    "先前的同 ID 请求已超时，请使用新的请求 ID 重试",
+    409,
+    "IDEMPOTENCY_STALE_REQUEST",
+  );
+}
+
 async function consumeCreditOperation(
   userId: string,
   amount: number,
@@ -63,13 +91,14 @@ async function consumeCreditOperation(
   assertCreditAmount(amount);
   const validRequestId = extractIdempotencyRequestId(requestId);
   return db.transaction(async (tx) => {
+    const now = new Date();
     // 原子扣减：UPDATE ... SET credits = credits - amount WHERE credits >= amount。
     // 避免并发请求 check-then-act 绕过余额限制（超扣 / 负余额）。
     const rows = await tx
       .update(users)
       .set({
         credits: sql`${users.credits} - ${amount}`,
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(and(eq(users.id, userId), sql`${users.credits} >= ${amount}`))
       .returning({ id: users.id, credits: users.credits });
@@ -96,7 +125,7 @@ async function consumeCreditOperation(
     if (!transaction) throw new ApiError("积分流水写入失败", 500);
 
     if (validRequestId) {
-      await tx
+      const updated = await tx
         .update(requestIdempotency)
         .set({
           responseBody: sql`jsonb_set(
@@ -109,15 +138,20 @@ async function consumeCreditOperation(
                    'settled', false
                  ))
           )`,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(
           and(
             eq(requestIdempotency.id, validRequestId),
             eq(requestIdempotency.userId, userId),
             eq(requestIdempotency.status, "processing"),
+            gt(requestIdempotency.expiresAt, now),
           ),
-        );
+        )
+        .returning({ id: requestIdempotency.id });
+      if (updated.length === 0) {
+        throw staleIdempotencyRequestError();
+      }
     }
 
     return { balance: row.credits, transactionId: transaction.id };
@@ -138,15 +172,18 @@ export async function refundCredits(
   amount: number,
   note: string,
   reservationId?: string,
+  requestId?: string,
 ): Promise<number> {
   assertCreditAmount(amount);
+  const validRequestId = extractIdempotencyRequestId(requestId);
   try {
     return await db.transaction(async (tx) => {
+      const now = new Date();
       const rows = await tx
         .update(users)
         .set({
           credits: sql`${users.credits} + ${amount}`,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(eq(users.id, userId))
         .returning({ id: users.id, credits: users.credits });
@@ -167,13 +204,44 @@ export async function refundCredits(
         .returning({ id: creditTransactions.id });
       if (!transaction && reservationId) throw REFUND_ALREADY_APPLIED;
       if (!transaction) throw new ApiError("积分流水写入失败", 500);
+
+      if (validRequestId && reservationId) {
+        await tx
+          .update(requestIdempotency)
+          .set({
+            responseBody: removePendingReservationBodySql(reservationId),
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(requestIdempotency.id, validRequestId),
+              eq(requestIdempotency.userId, userId),
+            ),
+          );
+      }
       return row.credits;
     });
   } catch (error) {
     // The transaction is rolled back when a prior refund owns this reservation.
     // Returning the current balance makes retries safe even after an ambiguous
     // network failure following the original commit.
-    if (error === REFUND_ALREADY_APPLIED) return getUserCredits(userId);
+    if (error === REFUND_ALREADY_APPLIED) {
+      if (validRequestId && reservationId) {
+        await db
+          .update(requestIdempotency)
+          .set({
+            responseBody: removePendingReservationBodySql(reservationId),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(requestIdempotency.id, validRequestId),
+              eq(requestIdempotency.userId, userId),
+            ),
+          );
+      }
+      return getUserCredits(userId);
+    }
     throw error;
   }
 }
@@ -229,39 +297,43 @@ export async function reserveCredits(
     validRequestId,
   );
   const base = createCreditReservation((note) =>
-    refundCredits(userId, amount, note, debit.transactionId).then(
-      () => undefined,
-    ),
+    refundCredits(
+      userId,
+      amount,
+      note,
+      debit.transactionId,
+      validRequestId,
+    ).then(() => undefined),
   );
   return {
     ...base,
     async settle(tx?: CreditDbTransaction) {
       if (!validRequestId) return;
       const executor = tx ?? db;
-      await executor
+      const now = new Date();
+      const updated = await executor
         .update(requestIdempotency)
         .set({
-          responseBody: sql`jsonb_set(
-            coalesce(${requestIdempotency.responseBody}, '{}'::jsonb),
-            '{pendingReservations}',
-            coalesce(
-              (
-                SELECT jsonb_agg(elem)
-                FROM jsonb_array_elements(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) AS elem
-                WHERE elem->>'txId' <> ${debit.transactionId}::text
-              ),
-              '[]'::jsonb
-            )
-          )`,
-          updatedAt: new Date(),
+          responseBody: removePendingReservationBodySql(debit.transactionId),
+          updatedAt: now,
         })
         .where(
           and(
             eq(requestIdempotency.id, validRequestId),
             eq(requestIdempotency.userId, userId),
             eq(requestIdempotency.status, "processing"),
+            gt(requestIdempotency.expiresAt, now),
+            sql`EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) AS elem
+              WHERE elem->>'txId' = ${debit.transactionId}::text
+            )`,
           ),
-        );
+        )
+        .returning({ id: requestIdempotency.id });
+      if (updated.length === 0) {
+        throw staleIdempotencyRequestError();
+      }
     },
   };
 }

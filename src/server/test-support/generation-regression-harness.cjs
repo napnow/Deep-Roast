@@ -16,7 +16,7 @@ function makeLoader(overrides={},globals={}){
   const loadedModule={exports:{}};cache.set(filename,loadedModule);
   const js=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
   const localRequire=name=>{if(Object.hasOwn(overrides,name))return overrides[name];if(name.startsWith('@/'))return load(path.join(root,'src',name.slice(2)));if(name.startsWith('.'))return load(path.join(path.dirname(filename),name));return projectRequire(name);};
-  vm.runInNewContext(js,{module:loadedModule,exports:loadedModule.exports,require:localRequire,console,URL,Request,Response,Headers,AbortSignal,AbortController,DOMException,Error,TypeError,TextDecoder,TextEncoder,ReadableStream,Buffer,setTimeout,clearTimeout,process:{env:{NODE_ENV:'test',PUBLIC_APP_URL:'https://app.invalid'}},...globals},{filename});
+  vm.runInNewContext(js,{module:loadedModule,exports:loadedModule.exports,require:localRequire,console,URL,Request,Response,Headers,AbortSignal,AbortController,DOMException,Error,TypeError,TextDecoder,TextEncoder,ReadableStream,Buffer,setTimeout,clearTimeout,process:{cwd:()=>root,memoryUsage:()=>process.memoryUsage(),env:{NODE_ENV:'test',PUBLIC_APP_URL:'https://app.invalid'}},...globals},{filename});
   return loadedModule.exports;
  }
  return load;
@@ -189,4 +189,64 @@ async function testPolicyRejection(editMode){
  await assert.rejects(operation, error=>error.code==='IMAGE_CONTENT_POLICY' && error.message.includes('裸露') && !error.message.includes('SECRET_UNTRUSTED') && !error.message.includes('private@example.test'));
  assert.equal(calls,1);assert.equal(reserved,1);assert.equal(refunded,1);
 }
-module.exports={testPartialBatch,testUpstreamRetry,testEditRetryIdentity,testAllFailedRefundReplay,testRefundSignal,testGatewayConcurrency,testPolicyRejection};
+async function testStaleSettleRollsBackImage(editMode){
+ let ApiError, upstreamCalls=0, refundCalls=0;
+ const written=[], unlinked=[], committedImages=[];
+ const pngB64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=';
+ const pngBuf=Buffer.from(pngB64,'base64');
+ const fakeSharp=Object.assign(()=>{
+  const chain={
+   metadata:async()=>({format:'png',width:1024,height:1024}),
+   resize:()=>chain,
+   webp:()=>chain,
+   png:()=>chain,
+   jpeg:()=>chain,
+   toBuffer:async()=>pngBuf
+  };
+  return chain;
+ },{cache:()=>{},concurrency:()=>{}});
+ const loader=makeLoader({
+  'sharp':{__esModule:true,default:fakeSharp},
+  '@/db':{db:{
+   transaction:async(fn)=>{
+    const staged=[];
+    const tx={insert:()=>({values:(row)=>({returning:async()=>{staged.push(row);return [{id:row.id}];}})})};
+    const res=await fn(tx);
+    committedImages.push(...staged);
+    return res;
+   }
+  }},
+  '@/db/schema':{imageGenerations:{id:'id'}},
+  '@/lib/config':{getConfig:async()=>({imageModel:'gpt-image-2',imageSystemPrompt:''})},
+  '@/server/services/model-channels':{isConfiguredModelEnabled:async()=>true,resolveConfiguredEndpoint:async()=>({apiKey:'synthetic-key',baseUrl:'https://upstream.invalid/v1',maxRetries:3,enforcePublicHttps:false})},
+  '@/server/services/credits':{
+   assertEnoughCredits:async()=>{},
+   reserveCredits:async()=>({
+    refund:async()=>{refundCalls++;},
+    settle:async()=>{throw new ApiError('先前的同 ID 请求已超时，请使用新的请求 ID 重试',409,'IDEMPOTENCY_STALE_REQUEST');}
+   })
+  },
+  '@/server/services/image-costs':{getImageModelCreditCost:async()=>5,calculateImageCreditCost:(cost,count)=>cost*count},
+  '@/server/services/site-settings':{assertImageGenerationAllowed:async()=>{}},
+  '@/server/safe-http':{requestPublicHttpsBuffer:()=>{throw new Error('unexpected');},requestPublicHttpsResponse:()=>{throw new Error('unexpected');}},
+  'fs/promises':{
+   mkdir:async()=>{},
+   open:async()=>({writeFile:async()=>{},sync:async()=>{},close:async()=>{}}),
+   chmod:async()=>{},
+   rename:async(_tmp,dest)=>{written.push(dest);},
+   unlink:async(file)=>{unlinked.push(file);}
+  }
+ },{fetch:async()=>{upstreamCalls++;return Response.json({data:[{b64_json:pngB64}]},{status:200});}});
+ ApiError=loader('src/server/http.ts').ApiError;
+ const image=loader('src/server/services/image.ts');
+ const options={userId:'u',role:'user',prompt:'slow task',modelOverride:'gpt-image-2',size:'1024x1024',idempotencyKey:'11111111-2222-4333-8444-555555555555'};
+ const input=`data:image/png;base64,${pngB64}`;
+ const operation=editMode?()=>image.editImage({...options,image:input}):()=>image.generateImage(options);
+ await assert.rejects(operation, error=>error.code==='IDEMPOTENCY_STALE_REQUEST' && error.status===409);
+ assert.equal(upstreamCalls,1,'stale lease rejection must not retry upstream');
+ assert.equal(committedImages.length,0,'refunded stale task must roll back image_generations insert');
+ assert.ok(written.length>0,'artifacts were written prior to DB transaction');
+ assert.deepEqual(unlinked,written,'written artifacts must be unlinked on rollback');
+ assert.equal(refundCalls,1,'idempotent refund cleanup executes once');
+}
+module.exports={testPartialBatch,testUpstreamRetry,testEditRetryIdentity,testAllFailedRefundReplay,testRefundSignal,testGatewayConcurrency,testPolicyRejection,testStaleSettleRollsBackImage};

@@ -29,6 +29,7 @@ test("request idempotency replays settled work and fences concurrent or stale cl
       completeRequest,
       failRequest,
       pruneExpiredRequests,
+      recoverStaleProcessingRequests,
     } = await import("./request-idempotency-store");
     const { getUserCredits, reserveCredits } = await import("./credits");
 
@@ -119,6 +120,94 @@ test("request idempotency replays settled work and fences concurrent or stale cl
     );
     await beginRequest(userId, "integration", "settled-before-crash");
     assert.equal(await getUserCredits(userId), 6, "settled image reservation must not refund");
+
+    // Reset credits to 10 for remaining fault-injection edge cases
+    await pool.query("UPDATE users SET credits = 10 WHERE id = $1", [userId]);
+
+    // Edge case 1: A slow task whose claim already timed out and refunded must NOT persist an image
+    const slowClaim = await beginRequest(userId, "integration", "slow-after-refund");
+    assert.ok(slowClaim.kind === "new");
+    const slowReservation = await reserveCredits(userId, 5, "慢任务超时测试", {
+      requestId: slowClaim.id,
+    });
+    assert.equal(await getUserCredits(userId), 5);
+    await pool.query(
+      `UPDATE request_idempotency SET expires_at=(now() AT TIME ZONE 'UTC')-interval '1 second'
+       WHERE id=$1`,
+      [slowClaim.id],
+    );
+    assert.equal(await recoverStaleProcessingRequests(new Date()), 1);
+    assert.equal(await getUserCredits(userId), 10);
+
+    const { db } = await import("@/db");
+    const { imageGenerations } = await import("@/db/schema");
+    const slowImageId = randomUUID();
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.insert(imageGenerations).values({
+          id: slowImageId,
+          versionGroupId: slowImageId,
+          prompt: "stale slow image",
+          model: "gpt-image-2",
+          imageUrl: "/api/images/stale.png",
+          storageKey: "stale.png",
+          size: "1024x1024",
+          userId,
+        });
+        await slowReservation.settle?.(tx);
+      }),
+      (err: unknown) =>
+        err instanceof Error &&
+        "code" in err &&
+        (err as { code?: string }).code === "IDEMPOTENCY_STALE_REQUEST",
+    );
+    const { rowCount: leakedImages } = await pool.query(
+      "SELECT 1 FROM image_generations WHERE id = $1",
+      [slowImageId],
+    );
+    assert.equal(leakedImages, 0, "refunded slow task must roll back image_generations insert");
+    assert.equal(await getUserCredits(userId), 10);
+
+    // Edge case 2: Consecutive refund failures followed by failRequest must retain pendingReservations and auto-refund on recovery
+    const failedRefundClaim = await beginRequest(userId, "integration", "failed-refund-claim");
+    assert.ok(failedRefundClaim.kind === "new");
+    await reserveCredits(userId, 5, "退款失败保留测试", {
+      requestId: failedRefundClaim.id,
+    });
+    assert.equal(await getUserCredits(userId), 5);
+    await failRequest(failedRefundClaim.id, failedRefundClaim.leaseToken, 503, {
+      error: "图片生成失败，积分退款未完成，请联系客服处理",
+      code: "CREDIT_REFUND_PENDING",
+    });
+    assert.deepEqual(
+      await beginRequest(userId, "integration", "failed-refund-claim"),
+      {
+        kind: "replay",
+        status: 503,
+        body: {
+          error: "图片生成失败，积分退款未完成，请联系客服处理",
+          code: "CREDIT_REFUND_PENDING",
+        },
+      },
+      "replay during or after recovery must not leak internal pendingReservations",
+    );
+    // Note: beginRequest above already opportunistically triggered deferred refund; verify and also test direct recoverStaleProcessingRequests
+    assert.equal(await getUserCredits(userId), 10, "deferred refund must recover balance");
+
+    const failedRefundSweepClaim = await beginRequest(userId, "integration", "failed-refund-sweep");
+    assert.ok(failedRefundSweepClaim.kind === "new");
+    await reserveCredits(userId, 5, "后台扫描补退测试", {
+      requestId: failedRefundSweepClaim.id,
+    });
+    assert.equal(await getUserCredits(userId), 5);
+    await failRequest(failedRefundSweepClaim.id, failedRefundSweepClaim.leaseToken, 503, {
+      error: "图片生成失败，积分退款未完成，请联系客服处理",
+      code: "CREDIT_REFUND_PENDING",
+    });
+    assert.equal(await recoverStaleProcessingRequests(new Date()), 1);
+    assert.equal(await getUserCredits(userId), 10, "background sweep must refund failed request with pending reservations");
+    assert.equal(await recoverStaleProcessingRequests(new Date()), 0, "second recovery sweep must be a no-op");
+    assert.equal(await getUserCredits(userId), 10);
   } finally {
     await pool.query("DELETE FROM users WHERE id=$1", [userId]);
     await pool.end();

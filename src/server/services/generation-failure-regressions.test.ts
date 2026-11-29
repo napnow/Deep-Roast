@@ -7,6 +7,7 @@ import {
   testAllFailedRefundReplay,
   testGatewayConcurrency,
   testPolicyRejection,
+  testStaleSettleRollsBackImage,
 } from "../test-support/generation-regression-harness.cjs";
 
 test("v1 partial success returns charged images and replays them", testPartialBatch);
@@ -18,3 +19,5 @@ test("all-failed v1 batches preserve pending refunds in either error order and r
 test("v1 batch uses two concurrent jobs and retains order", testGatewayConcurrency);
 test("text policy rejection is safe and refunds once", () => testPolicyRejection(false));
 test("edit policy rejection is safe and refunds once", () => testPolicyRejection(true));
+test("stale refunded text generation rolls back image insert and cleans artifacts", () => testStaleSettleRollsBackImage(false));
+test("stale refunded image edit rolls back image insert and cleans artifacts", () => testStaleSettleRollsBackImage(true));

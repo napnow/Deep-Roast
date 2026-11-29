@@ -35,8 +35,11 @@ export const MAX_CHAT_MESSAGE_LENGTH = 20_000;
 const CHAT_STREAM_ERROR = "对话服务暂时不可用，请稍后重试";
 const MAX_CHAT_UPSTREAM_BYTES = 4 * 1024 * 1024;
 
+type ChatDbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 interface ChatCreditReservation {
   refund(note: string): Promise<void>;
+  settle?(tx?: ChatDbTransaction): Promise<void>;
 }
 
 export function createChatChargeState(
@@ -44,6 +47,7 @@ export function createChatChargeState(
 ): {
   markContent(): void;
   failBeforeContent(note: string): Promise<void>;
+  settle(tx?: ChatDbTransaction): Promise<void>;
   hasContent(): boolean;
 } {
   let contentEmitted = false;
@@ -68,6 +72,10 @@ export function createChatChargeState(
       );
       await refundInFlight;
       refundInFlight = null;
+    },
+    async settle(tx?: ChatDbTransaction) {
+      if (!reservation?.settle || refundCompleted) return;
+      await reservation.settle(tx);
     },
     hasContent() {
       return contentEmitted;
@@ -463,6 +471,7 @@ export async function createChatStream(
               content: fullResponse,
             });
           }
+          await chargeState.settle(tx);
           if (options.requestId && options.requestLeaseToken) {
             await completeRequest(
               options.requestId,
@@ -476,7 +485,13 @@ export async function createChatStream(
         send({ type: "done" });
         if (!clientCancelled) controller.close();
       } catch (err: unknown) {
-        await refundQuietly(chargeState, "对话上游失败退款");
+        if (chargeState.hasContent()) {
+          await chargeState.settle().catch((settleError) =>
+            console.error("Failed to settle partial chat reservation", settleError),
+          );
+        } else {
+          await refundQuietly(chargeState, "对话上游失败退款");
+        }
         console.error(
           "Chat stream error:",
           err instanceof Error ? err.message : "unknown error",

@@ -1141,7 +1141,13 @@ async function editImageOnceImpl(opts: {
       "CREDIT_REFUND_PENDING",
     );
   }
-  if (lastEditError instanceof ApiError && lastEditError.code === "IMAGE_CONTENT_POLICY") throw lastEditError;
+  if (
+    lastEditError instanceof ApiError &&
+    (lastEditError.code === "IMAGE_CONTENT_POLICY" ||
+      lastEditError.code === "IDEMPOTENCY_STALE_REQUEST")
+  ) {
+    throw lastEditError;
+  }
   throw new ApiError(PUBLIC_IMAGE_EDIT_ERROR, 502, "UPSTREAM_IMAGE_ERROR");
 }
 

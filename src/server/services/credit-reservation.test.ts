@@ -7,7 +7,10 @@ import {
   createCreditReservation,
   extractIdempotencyRequestId,
 } from "./credits";
-import { parsePendingReservations } from "./request-idempotency-store";
+import {
+   parsePendingReservations,
+  stripInternalResponseFields,
+} from "./request-idempotency-store";
 
 test("credit reservation refunds at most once", async () => {
   let refunds = 0;
@@ -76,4 +79,46 @@ test("parses only unsettled valid pending credit reservations for stale crash re
     [{ txId: tx1, amount: 5 }],
   );
   assert.deepEqual(parsePendingReservations(null), []);
+});
+
+test("strips internal pendingReservations metadata from replayed responses", () => {
+  const clean = { error: "图片生成失败", code: "CREDIT_REFUND_PENDING" };
+  assert.equal(stripInternalResponseFields(clean), clean);
+
+  const stored = {
+    ...clean,
+    pendingReservations: [
+      {
+        txId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        amount: 5,
+        settled: false,
+      },
+    ],
+  };
+  assert.deepEqual(stripInternalResponseFields(stored), clean);
+});
+
+test("settlement requires an unexpired processing claim and failed claims retain pending refunds", () => {
+  const creditsSource = readFileSync("src/server/services/credits.ts", "utf8");
+  const storeSource = readFileSync(
+    "src/server/services/request-idempotency-store.ts",
+    "utf8",
+  );
+
+  assert.match(
+    creditsSource,
+    /async settle\(tx\?: CreditDbTransaction\)[\s\S]*eq\(requestIdempotency\.status,\s*"processing"\)[\s\S]*gt\(requestIdempotency\.expiresAt,\s*now\)[\s\S]*if\s*\(updated\.length\s*===\s*0\)\s*\{\s*throw staleIdempotencyRequestError\(\);/,
+  );
+  assert.match(
+    storeSource,
+    /export async function failRequest[\s\S]*responseBody:\s*preservePendingReservationsBodySql\(body\)/,
+  );
+  assert.match(
+    storeSource,
+    /inArray\(requestIdempotency\.status,\s*\["failed",\s*"succeeded"\]\)[\s\S]*hasPendingReservationsCondition\(\)/,
+  );
+  assert.match(
+    storeSource,
+    /export async function pruneExpiredRequests[\s\S]*noPendingReservationsCondition\(\)/,
+  );
 });

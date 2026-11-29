@@ -1,3 +1,4 @@
+import { db } from "@/db";
 import { requireActiveUser } from "@/server/auth";
 import { ApiError, handleRoute, jsonOk, readJson } from "@/server/http";
 import { enforceRateLimit } from "@/server/rate-limit";
@@ -62,15 +63,27 @@ export const POST = handleRoute(async (req) => {
 
     try {
       const result = await polishPrompt({ prompt });
-      await completeRequest(claim.id, claim.leaseToken, 200, result);
+      await db.transaction(async (tx) => {
+        await reservation?.settle?.(tx);
+        await completeRequest(claim.id, claim.leaseToken, 200, result, tx);
+      });
       return jsonOk(result);
     } catch (error) {
+      let refundPending = false;
       if (reservation) {
         try {
           await reservation.refund("提示词润色失败退款");
         } catch (refundError) {
+          refundPending = true;
           console.error("Polish prompt refund error:", refundError);
         }
+      }
+      if (refundPending) {
+        throw new ApiError(
+          "提示词润色失败，积分退款未完成，请联系客服处理",
+          503,
+          "CREDIT_REFUND_PENDING",
+        );
       }
       throw error;
     }

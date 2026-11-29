@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/db";
 import { requestIdempotency } from "@/db/schema";
@@ -21,6 +21,32 @@ let lastPruneAt = 0;
 export interface PendingCreditReservationRecord {
   txId: string;
   amount: number;
+}
+
+export function stripInternalResponseFields(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!("pendingReservations" in body)) return body;
+  const copy = { ...body };
+  delete copy.pendingReservations;
+  return copy;
+}
+
+function hasPendingReservationsCondition() {
+  return sql`jsonb_array_length(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) > 0`;
+}
+
+function noPendingReservationsCondition() {
+  return sql`jsonb_array_length(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) = 0`;
+}
+
+function preservePendingReservationsBodySql(body: Record<string, unknown>) {
+  const cleanJson = JSON.stringify(stripInternalResponseFields(body));
+  return sql`CASE
+    WHEN jsonb_array_length(coalesce(${requestIdempotency.responseBody}->'pendingReservations', '[]'::jsonb)) > 0
+    THEN ${cleanJson}::jsonb || jsonb_build_object('pendingReservations', ${requestIdempotency.responseBody}->'pendingReservations')
+    ELSE ${cleanJson}::jsonb
+  END`;
 }
 
 export function parsePendingReservations(
@@ -51,26 +77,31 @@ export function parsePendingReservations(
   return out;
 }
 
+async function refundRowPendingReservations(
+  row: {
+    id: string;
+    userId: string;
+    responseBody: Record<string, unknown> | null;
+  },
+  note: string,
+): Promise<number> {
+  const pending = parsePendingReservations(row.responseBody);
+  for (const item of pending) {
+    await refundCredits(row.userId, item.amount, note, item.txId, row.id);
+  }
+  return pending.length;
+}
+
 async function expireStaleProcessingRow(
   existing: {
     id: string;
     userId: string;
-    responseBody: Record<string, unknown> | null;
   },
   now: Date,
 ): Promise<{
   expired: boolean;
   body: { error: string; code: string };
 }> {
-  const pending = parsePendingReservations(existing.responseBody);
-  for (const item of pending) {
-    await refundCredits(
-      existing.userId,
-      item.amount,
-      "超时中断任务自动退回预扣积分",
-      item.txId,
-    );
-  }
   const staleBody = {
     error: "先前的同 ID 请求已超时，请使用新的请求 ID 重试",
     code: "IDEMPOTENCY_STALE_REQUEST",
@@ -80,7 +111,7 @@ async function expireStaleProcessingRow(
     .set({
       status: "failed",
       responseStatus: 409,
-      responseBody: staleBody,
+      responseBody: preservePendingReservationsBodySql(staleBody),
       updatedAt: now,
       expiresAt: new Date(now.getTime() + COMPLETED_RETENTION_MS),
     })
@@ -91,8 +122,19 @@ async function expireStaleProcessingRow(
         lte(requestIdempotency.expiresAt, now),
       ),
     )
-    .returning({ id: requestIdempotency.id });
-  return { expired: Boolean(expired), body: staleBody };
+    .returning({
+      id: requestIdempotency.id,
+      userId: requestIdempotency.userId,
+      responseBody: requestIdempotency.responseBody,
+    });
+  if (!expired) {
+    return { expired: false, body: staleBody };
+  }
+  await refundRowPendingReservations(
+    expired,
+    "超时中断任务自动退回预扣积分",
+  );
+  return { expired: true, body: staleBody };
 }
 
 export async function recoverStaleProcessingRequests(
@@ -103,7 +145,6 @@ export async function recoverStaleProcessingRequests(
     .select({
       id: requestIdempotency.id,
       userId: requestIdempotency.userId,
-      responseBody: requestIdempotency.responseBody,
     })
     .from(requestIdempotency)
     .where(
@@ -114,10 +155,43 @@ export async function recoverStaleProcessingRequests(
     )
     .limit(limit);
   let count = 0;
+  let firstError: unknown;
   for (const row of staleRows) {
-    const result = await expireStaleProcessingRow(row, now);
-    if (result.expired) count += 1;
+    try {
+      const result = await expireStaleProcessingRow(row, now);
+      if (result.expired) count += 1;
+    } catch (error) {
+      firstError ??= error;
+    }
   }
+
+  const pendingTerminalRows = await db
+    .select({
+      id: requestIdempotency.id,
+      userId: requestIdempotency.userId,
+      responseBody: requestIdempotency.responseBody,
+    })
+    .from(requestIdempotency)
+    .where(
+      and(
+        inArray(requestIdempotency.status, ["failed", "succeeded"]),
+        hasPendingReservationsCondition(),
+      ),
+    )
+    .limit(limit);
+  for (const row of pendingTerminalRows) {
+    try {
+      const refunded = await refundRowPendingReservations(
+        row,
+        "失败任务自动补退预扣积分",
+      );
+      if (refunded > 0) count += 1;
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+
+  if (firstError) throw firstError;
   return count;
 }
 
@@ -133,6 +207,7 @@ export async function pruneExpiredRequests(
       and(
         inArray(requestIdempotency.status, ["succeeded", "failed"]),
         lte(requestIdempotency.expiresAt, now),
+        noPendingReservationsCondition(),
       ),
     )
     .limit(limit);
@@ -143,6 +218,7 @@ export async function pruneExpiredRequests(
         inArray(requestIdempotency.id, expiredIds),
         inArray(requestIdempotency.status, ["succeeded", "failed"]),
         lte(requestIdempotency.expiresAt, now),
+        noPendingReservationsCondition(),
       ),
     )
     .returning({ id: requestIdempotency.id });
@@ -209,6 +285,7 @@ export async function beginRequest(
       setWhere: and(
         inArray(requestIdempotency.status, ["succeeded", "failed"]),
         lte(requestIdempotency.expiresAt, now),
+        noPendingReservationsCondition(),
       ),
     })
     .returning({ id: requestIdempotency.id });
@@ -238,17 +315,59 @@ export async function beginRequest(
     throw new ApiError("幂等请求状态不存在，请稍后重试", 409, "IDEMPOTENCY_CONFLICT");
   }
 
-  if (
-    (existing.status === "succeeded" || existing.status === "failed") &&
-    existing.expiresAt > now &&
-    existing.responseStatus &&
-    existing.responseBody
-  ) {
-    return {
-      kind: "replay",
-      status: existing.responseStatus,
-      body: existing.responseBody,
-    };
+  if (existing.status === "succeeded" || existing.status === "failed") {
+    if (parsePendingReservations(existing.responseBody).length > 0) {
+      await refundRowPendingReservations(
+        existing,
+        "失败任务自动补退预扣积分",
+      ).catch((error) =>
+        console.error("Deferred idempotency refund retry failed", error),
+      );
+    }
+
+    if (
+      existing.expiresAt > now &&
+      existing.responseStatus &&
+      existing.responseBody
+    ) {
+      return {
+        kind: "replay",
+        status: existing.responseStatus,
+        body: stripInternalResponseFields(existing.responseBody),
+      };
+    }
+
+    if (existing.expiresAt <= now) {
+      const [reclaimed] = await db
+        .update(requestIdempotency)
+        .set({
+          leaseToken,
+          status: "processing",
+          responseStatus: null,
+          responseBody: null,
+          updatedAt: now,
+          expiresAt,
+        })
+        .where(
+          and(
+            eq(requestIdempotency.id, existing.id),
+            inArray(requestIdempotency.status, ["succeeded", "failed"]),
+            lte(requestIdempotency.expiresAt, now),
+            noPendingReservationsCondition(),
+          ),
+        )
+        .returning({ id: requestIdempotency.id });
+      if (reclaimed) {
+        return { kind: "new", id: reclaimed.id, key, leaseToken };
+      }
+      if (existing.responseStatus && existing.responseBody) {
+        return {
+          kind: "replay",
+          status: existing.responseStatus,
+          body: stripInternalResponseFields(existing.responseBody),
+        };
+      }
+    }
   }
 
   if (existing.status === "processing" && existing.expiresAt <= now) {
@@ -288,6 +407,14 @@ export async function peekRequestClaim(
   if (!existing) return null;
 
   if (existing.status === "succeeded" || existing.status === "failed") {
+    if (parsePendingReservations(existing.responseBody).length > 0) {
+      await refundRowPendingReservations(
+        existing,
+        "失败任务自动补退预扣积分",
+      ).catch((error) =>
+        console.error("Deferred idempotency refund retry failed", error),
+      );
+    }
     if (
       existing.expiresAt > now &&
       existing.responseStatus &&
@@ -296,7 +423,7 @@ export async function peekRequestClaim(
       return {
         kind: "replay",
         status: existing.responseStatus,
-        body: existing.responseBody,
+        body: stripInternalResponseFields(existing.responseBody),
       };
     }
     return null;
@@ -339,7 +466,7 @@ export async function completeRequest(
     .set({
       status: "succeeded",
       responseStatus: status,
-      responseBody: body,
+      responseBody: preservePendingReservationsBodySql(body),
       updatedAt: new Date(),
       expiresAt: new Date(Date.now() + COMPLETED_RETENTION_MS),
     })
@@ -368,7 +495,7 @@ export async function failRequest(
     .set({
       status: "failed",
       responseStatus: status,
-      responseBody: body,
+      responseBody: preservePendingReservationsBodySql(body),
       updatedAt: new Date(),
       expiresAt: new Date(Date.now() + COMPLETED_RETENTION_MS),
     })
