@@ -46,6 +46,14 @@ describe("image library", () => {
     assert.equal(inferImageSourceMode({ id: "child", sourceImageId: "parent" }), "edit");
     assert.equal(
       inferImageSourceMode({
+        id: "persisted-text",
+        versionGroupId: "persisted-text",
+        sourceMode: "text",
+      }),
+      "text",
+    );
+    assert.equal(
+      inferImageSourceMode({
         id: "22222222-2222-4222-8222-222222222222",
         versionGroupId: "11111111-1111-4111-8111-111111111111",
       }),
@@ -60,12 +68,13 @@ describe("image library", () => {
     );
   });
 
-  it("keeps ambiguous legacy records visible in the text view", () => {
+  it("keeps ambiguous legacy records in a separate unknown view", () => {
     const rows = mergeImageSourceModes(
       [image("legacy", "2026-08-20", "vintage tea")],
       { legacy: "unknown" },
     );
-    assert.deepEqual(filterImages(rows, "", "text").map((row) => row.id), ["legacy"]);
+    assert.deepEqual(filterImages(rows, "", "text"), []);
+    assert.deepEqual(filterImages(rows, "", "unknown").map((row) => row.id), ["legacy"]);
   });
 
   it("extracts reusable parameters", () => {

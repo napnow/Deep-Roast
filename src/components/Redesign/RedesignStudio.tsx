@@ -11,6 +11,7 @@ import { useDeepRoastStore } from "@/lib/store";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { AppIcon } from "@/components/ui/icons";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
+import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
 import {
   isGeminiImageModel,
   isGptImageModel,
@@ -168,7 +169,7 @@ export default function RedesignStudio({
   const [mobileComposerExpanded, setMobileComposerExpanded] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "text" | "edit">("all");
+  const [filter, setFilter] = useState<ImageFilterMode>("all");
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState(createGallerySelection);
   const [deleting, setDeleting] = useState(false);
@@ -199,8 +200,8 @@ export default function RedesignStudio({
   const galleryList = useMemo(() => {
     return (term ? search.rows : history).map(image => knownImages.get(image.id) ?? image).filter((image) => {
       if (filter !== "all") {
-        const sourceMode = image.sourceMode ?? "unknown";
-        if (filter === "text" ? sourceMode === "edit" : sourceMode !== "edit") return false;
+        const sourceMode = inferImageSourceMode(image);
+        if (sourceMode !== filter) return false;
       }
       return true;
     });
@@ -628,7 +629,7 @@ export default function RedesignStudio({
           <span className="rd-grow" />
           <input className="rd-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索全部作品的提示词或模型" aria-label="搜索作品" />
           <div className="rd-seg">
-            {([["all", "全部"], ["text", "文生图"], ["edit", "图生图"]] as const).map(([value, label]) => (
+            {([["all", "全部"], ["text", "文生图"], ["edit", "图生图"], ["unknown", "其他"]] as const).map(([value, label]) => (
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
             ))}
           </div>

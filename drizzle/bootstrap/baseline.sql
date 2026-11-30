@@ -73,10 +73,12 @@ CREATE TABLE "image_generations" (
 	"thumb_storage_key" text,
 	"source_image_id" uuid,
 	"version_group_id" uuid,
+	"source_mode" text,
 	"user_id" uuid NOT NULL,
 	"size" text DEFAULT '1024x1024' NOT NULL,
 	"created_at" timestamp DEFAULT now(),
-	CONSTRAINT "image_generations_source_not_self" CHECK ("image_generations"."source_image_id" is null or "image_generations"."source_image_id" <> "image_generations"."id")
+	CONSTRAINT "image_generations_source_not_self" CHECK ("image_generations"."source_image_id" is null or "image_generations"."source_image_id" <> "image_generations"."id"),
+	CONSTRAINT "image_generations_source_mode_valid" CHECK ("image_generations"."source_mode" is null or "image_generations"."source_mode" in ('text', 'edit'))
 );
 
 CREATE TABLE "image_model_credit_costs" (

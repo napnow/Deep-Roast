@@ -815,6 +815,7 @@ async function generateImageImpl(opts: {
             .values({
               id: imageId,
               versionGroupId: imageId,
+              sourceMode: "text",
               prompt,
               model,
               imageUrl: artifacts.imageUrl,
@@ -1092,6 +1093,7 @@ async function editImageOnceImpl(opts: {
               id: imageId,
               sourceImageId: opts.source?.sourceImageId ?? null,
               versionGroupId,
+              sourceMode: "edit",
               prompt,
               model,
               imageUrl: artifacts.imageUrl,

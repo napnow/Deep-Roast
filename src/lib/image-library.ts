@@ -1,7 +1,7 @@
 import type { ImageRecord } from "@/types";
 
 export type ImageSourceMode = "text" | "edit" | "unknown";
-export type ImageFilterMode = "all" | "text" | "edit";
+export type ImageFilterMode = "all" | ImageSourceMode;
 export type LibraryImage = ImageRecord & { sourceMode: ImageSourceMode };
 export interface ImageHistoryGroup {
   label: "今天" | "昨天" | "更早";
@@ -9,8 +9,11 @@ export interface ImageHistoryGroup {
 }
 
 export function inferImageSourceMode(
-  image: Pick<ImageRecord, "id" | "sourceImageId" | "versionGroupId">,
+  image: Pick<ImageRecord, "id" | "sourceImageId" | "versionGroupId"> & {
+    sourceMode?: ImageSourceMode | null;
+  },
 ): ImageSourceMode {
+  if (image.sourceMode) return image.sourceMode;
   if (image.sourceImageId) return "edit";
   if (image.versionGroupId && image.versionGroupId !== image.id) return "edit";
   return "unknown";
@@ -35,10 +38,7 @@ export function filterImages(
   return images.filter(
     (image) =>
       (!needle || image.prompt.toLowerCase().includes(needle)) &&
-      (mode === "all" ||
-        (mode === "text"
-          ? image.sourceMode !== "edit"
-          : image.sourceMode === "edit")),
+      (mode === "all" || image.sourceMode === mode),
   );
 }
 
