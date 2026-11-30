@@ -377,6 +377,7 @@ export const imageGenerations = pgTable("image_generations", {
   thumbStorageKey: text("thumb_storage_key"),
   sourceImageId: uuid("source_image_id"),
   versionGroupId: uuid("version_group_id"),
+  sourceMode: text("source_mode").$type<"text" | "edit">(),
   userId: uuid("user_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
@@ -396,6 +397,10 @@ export const imageGenerations = pgTable("image_generations", {
   sourceNotSelf: check(
     "image_generations_source_not_self",
     sql`${table.sourceImageId} is null or ${table.sourceImageId} <> ${table.id}`,
+  ),
+  sourceModeValid: check(
+    "image_generations_source_mode_valid",
+    sql`${table.sourceMode} is null or ${table.sourceMode} in ('text', 'edit')`,
   ),
 }));
 

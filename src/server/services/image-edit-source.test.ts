@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveImageEditSource, snapshotImageEditSources } from "./image-edit-source";
+import {
+  resolveImageEditSource,
+  resolveImageEditVersionGroup,
+  snapshotImageEditSources,
+} from "./image-edit-source";
 
 const id = "149e2eee-409f-4480-bba3-68da18847df7";
 const parent = { id, userId: "owner", imageUrl: "/images/old.png", storageKey: "149e2eee-409f-4480-bba3-68da18847df7.png", versionGroupId: null };
@@ -16,6 +20,20 @@ test("preserves an existing version group and allows an upload without a source"
   const group = "ada31342-ae8e-4acd-9f8a-d18b7955186e";
   assert.equal((await resolveImageEditSource("owner", id, "/api/images/149e2eee-409f-4480-bba3-68da18847df7.png", async () => ({ ...parent, versionGroupId: group })))?.versionGroupId, group);
   assert.equal(await resolveImageEditSource("owner", undefined, "data:image/png;base64,abc", lookup), null);
+});
+
+test("marks uploaded edits with a distinct version group", () => {
+  const imageId = "22222222-2222-4222-8222-222222222222";
+  const uploadGroupId = "11111111-1111-4111-8111-111111111111";
+  assert.equal(
+    resolveImageEditVersionGroup(uploadGroupId, undefined, imageId),
+    uploadGroupId,
+  );
+  assert.equal(
+    resolveImageEditVersionGroup("33333333-3333-4333-8333-333333333333", uploadGroupId, imageId),
+    "33333333-3333-4333-8333-333333333333",
+  );
+  assert.equal(resolveImageEditVersionGroup(undefined, undefined, imageId), imageId);
 });
 
 

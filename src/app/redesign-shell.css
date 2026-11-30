@@ -297,3 +297,25 @@
 /* 大图预览：原图加载失败 / 失败详情 */
 .rd-lb-fail{display:grid;place-items:center;gap:12px;min-width:min(480px,80vw);min-height:240px;padding:24px;border-radius:14px;background:var(--bg-elevated);color:var(--text-secondary);font-size:13px}
 .rd-error .rd-err-msg{margin-top:4px;font-family:var(--rd-mono);font-size:11px;color:var(--text-muted)}
+/* Empty-state entry points and explicit generation prices. */
+.rd-sheet__head .rd-pop[data-side="above"] {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+@media (max-width: 767px) {
+  /* Keep both the open sidebar and its backdrop above the workspace header. */
+  .workspace-view.is-active[data-chat-drawer-open] { z-index: 40; }
+}
+
+.rd-empty-actions { display: none; }
+.rd-sugg__ratio { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.rd-sugg__ratio::before { content: ""; width: 16px; aspect-ratio: var(--example-aspect); border: 1px solid currentColor; border-radius: 2px; }
+.rd-go, .rd-polish, .rd-go__cost { white-space: nowrap; }
+@media (max-width: 767px) {
+  .rd-empty-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
+  .rd-empty-actions button { min-height: 44px; border-radius: 12px; padding: 0 16px; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--text-primary); }
+  .rd-empty-actions button:first-child { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .rd-empty-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .rd-composer__compact .rd-go { flex-shrink: 0; }
+}

@@ -54,8 +54,14 @@ import { providerIdempotencyKey } from "./request-idempotency";
 import { createImagePerformance, type ImagePerformance } from "./image-performance";
 import { imageConcurrency } from "./image-concurrency";
 import { imagePolicyError } from "./image-policy";
-import { resolveImageEditSource, snapshotImageEditSources } from "./image-edit-source";
+import {
+  resolveImageEditSource,
+  resolveImageEditVersionGroup,
+  snapshotImageEditSources,
+} from "./image-edit-source";
 import { planImageDeletions, type DeletableImage } from "./image-deletion";
+import { inferImageSourceMode } from "@/lib/image-library";
+import { buildImageHistorySearchFilter } from "./image-history-query";
 
 const MAX_PROMPT_LENGTH = 12000;
 
@@ -809,6 +815,7 @@ async function generateImageImpl(opts: {
             .values({
               id: imageId,
               versionGroupId: imageId,
+              sourceMode: "text",
               prompt,
               model,
               imageUrl: artifacts.imageUrl,
@@ -831,6 +838,7 @@ async function generateImageImpl(opts: {
         imageUrl: artifacts.imageUrl,
         thumbUrl: artifacts.thumbUrl,
         storageKey: artifacts.storageKey,
+        sourceMode: "text",
         prompt,
         model,
         size: storedSize,
@@ -893,6 +901,7 @@ export type EditImageResult = {
   storageKey?: string;
   sourceImageId?: string | null;
   versionGroupId?: string;
+  sourceMode: "edit";
 };
 
 /** 执行一次上游图像编辑请求并落盘一个结果。 */
@@ -926,6 +935,7 @@ async function editImageOnceImpl(opts: {
   /** 内部批量调用复用同一次请求解析出的费用 */
   creditCostOverride?: number;
   source?: { sourceImageId: string; versionGroupId: string } | null;
+  uploadVersionGroupId?: string;
 }, perf: ImagePerformance): Promise<EditImageResult> {
   const {
     userId,
@@ -1071,6 +1081,12 @@ async function editImageOnceImpl(opts: {
       writtenPaths.push(...artifacts.writtenPaths);
 
       const imageId = crypto.randomUUID();
+      const versionGroupId = resolveImageEditVersionGroup(
+        opts.source?.versionGroupId,
+        opts.uploadVersionGroupId ??
+          (opts.source ? undefined : crypto.randomUUID()),
+        imageId,
+      );
       const [row] = await perf.measure("database", () =>
         db.transaction(async (tx) => {
           const inserted = await tx
@@ -1078,7 +1094,8 @@ async function editImageOnceImpl(opts: {
             .values({
               id: imageId,
               sourceImageId: opts.source?.sourceImageId ?? null,
-              versionGroupId: opts.source?.versionGroupId ?? imageId,
+              versionGroupId,
+              sourceMode: "edit",
               prompt,
               model,
               imageUrl: artifacts.imageUrl,
@@ -1099,13 +1116,14 @@ async function editImageOnceImpl(opts: {
       return {
         id: row.id,
         sourceImageId: opts.source?.sourceImageId ?? null,
-        versionGroupId: opts.source?.versionGroupId ?? imageId,
+        versionGroupId,
         imageUrl: artifacts.imageUrl,
         thumbUrl: artifacts.thumbUrl,
         storageKey: artifacts.storageKey,
         prompt,
         model,
         size,
+        sourceMode: "edit",
       };
     } catch (err) {
       lastEditError = err;
@@ -1226,6 +1244,7 @@ export async function runImageEditTasks(opts: {
   }
 
   const tasks = normalizeImageEditRequest(request, model);
+  const uploadVersionGroupIds = tasks.map(() => crypto.randomUUID());
   // Resolve before charging or dispatching: never trust a client-supplied parent.
   const resolvedSources = await Promise.all(tasks.map(task => resolveImageEditSource(
     userId, task.sourceImageId, task.targetImage,
@@ -1263,6 +1282,7 @@ export async function runImageEditTasks(opts: {
             ? [sources[taskIndex]?.image ?? task.targetImage, ...task.referenceImages]
             : sources[taskIndex]?.image ?? task.targetImage,
         source: sources[taskIndex],
+        uploadVersionGroupId: sources[taskIndex] ? undefined : uploadVersionGroupIds[taskIndex],
         prompt: task.prompt,
         modelOverride: model,
         size,
@@ -1290,11 +1310,11 @@ export async function runImageEditTasks(opts: {
   };
 }
 
-export async function listImageHistory(userId: string, limit = 50, offset = 0) {
+export async function listImageHistory(userId: string, limit = 50, offset = 0, query = "") {
   const rows = await db
     .select()
     .from(imageGenerations)
-    .where(eq(imageGenerations.userId, userId))
+    .where(buildImageHistorySearchFilter(userId, query))
     .orderBy(desc(imageGenerations.createdAt), desc(imageGenerations.id))
     .offset(offset)
     .limit(limit);
@@ -1304,7 +1324,7 @@ export async function listImageHistory(userId: string, limit = 50, offset = 0) {
 
 /** Resolve stored paths to user-facing protected URLs, including legacy records. */
 async function formatImageHistoryRows(rows: (typeof imageGenerations.$inferSelect)[]) {
-  return Promise.all(
+  const formatted = await Promise.all(
     rows.map(async (row) => {
       if (row.storageKey) {
         const imageUrl = protectedImageUrl(row.storageKey);
@@ -1347,6 +1367,10 @@ async function formatImageHistoryRows(rows: (typeof imageGenerations.$inferSelec
       }
     }),
   );
+  return formatted.map((row, index) => ({
+    ...row,
+    sourceMode: inferImageSourceMode(rows[index]!),
+  }));
 }
 
 /** Fetch exact owned canvas images, independently of the recent-history limit. */

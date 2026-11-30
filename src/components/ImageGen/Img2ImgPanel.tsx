@@ -623,6 +623,7 @@ export default function Img2ImgPanel({
 
       <input
         ref={fileRef}
+        data-image-edit-upload
         type="file"
         accept="image/*"
         multiple

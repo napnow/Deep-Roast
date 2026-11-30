@@ -93,7 +93,10 @@ export default function Sidebar({
       >
       <div className="p-3 space-y-2">
         <button
-          onClick={onNew}
+          onClick={() => {
+            onNew();
+            onClose?.();
+          }}
           className="w-full rounded-lg py-2.5 text-[13px] font-semibold transition-all duration-200 active:scale-[0.98]"
           style={{
             background: "var(--accent)",

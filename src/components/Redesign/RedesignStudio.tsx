@@ -1,7 +1,9 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useGallerySearch } from "@/hooks/use-gallery-search";
 import { ThinkingOrb } from "thinking-orbs";
 import type { ImageRecord } from "@/types";
 import { DEFAULT_IMAGE_MODEL_CREDIT_COST, IMAGE_STYLE_PRESETS } from "@/types";
@@ -9,6 +11,7 @@ import { useDeepRoastStore } from "@/lib/store";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { AppIcon } from "@/components/ui/icons";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
+import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
 import {
   isGeminiImageModel,
   isGptImageModel,
@@ -42,18 +45,26 @@ import {
   type ImageBatch,
   type RedesignView,
 } from "./redesign-ui";
+import {
+  addGallerySelection,
+  createGallerySelection,
+  refreshGallerySelection,
+  removeGallerySelection,
+  selectedGalleryImages,
+  toggleGallerySelection,
+} from "./gallery-selection";
 
-const SUGGESTIONS: ReadonlyArray<{ category: string; prompt: string }> = [
+const SUGGESTIONS: ReadonlyArray<{ category: string; size: string; prompt: string }> = [
   {
-    category: "胶片叙事 · 16:9",
+    category: "胶片叙事", size: "1920x1080",
     prompt: "雨夜的老城区咖啡馆，玻璃上的水汽，暖黄灯光从里面透出来，35mm 胶片质感",
   },
   {
-    category: "自然光影 · 4:3",
+    category: "自然光影", size: "1440x1080",
     prompt: "一只橘猫趴在旧书店木质窗台上晒太阳，尘埃在柔和逆光中浮游，浅景深",
   },
   {
-    category: "商业静物 · 1:1",
+    category: "商业静物", size: "1024x1024",
     prompt: "极简编辑感产品摄影：磨砂琥珀玻璃香水瓶立于天然石材上，暖米色背景与利落树影",
   },
 ];
@@ -158,9 +169,9 @@ export default function RedesignStudio({
   const [mobileComposerExpanded, setMobileComposerExpanded] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "text" | "edit">("all");
+  const [filter, setFilter] = useState<ImageFilterMode>("all");
   const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selection, setSelection] = useState(createGallerySelection);
   const [deleting, setDeleting] = useState(false);
   const deleteBusyRef = useRef(false);
   const selectionEpochRef = useRef(0);
@@ -172,20 +183,39 @@ export default function RedesignStudio({
   const [previewRetry, setPreviewRetry] = useState(0);
   const previewFailed = Boolean(preview && failedPreviewId === preview.id);
 
+  const account = useDeepRoastStore(state => state.userSessionId);
+  const term = view === "gallery" ? query.trim() : "";
+  const search = useGallerySearch(term, account, history[0]?.id ?? "");
+  const knownImages = useMemo(() => new Map([...search.rows, ...history].map(image => [image.id, image])), [history, search.rows]);
+  useEffect(() => {
+    setSelection(current => refreshGallerySelection(current, knownImages));
+  }, [knownImages]);
+  useEffect(() => {
+    selectionEpochRef.current += 1;
+    setSelection(createGallerySelection());
+    setSelecting(false);
+  }, [account]);
+  const selectedIds = selection.ids;
+  const selectedImages = selectedGalleryImages(selection);
   const galleryList = useMemo(() => {
-    const q = query.trim();
-    return history.filter((image) => {
-      if (filter !== "all" && (image.sourceMode ?? "unknown") !== filter) return false;
-      return !q || image.prompt.includes(q) || image.model.includes(q);
+    return (term ? search.rows : history).map(image => knownImages.get(image.id) ?? image).filter((image) => {
+      if (filter !== "all") {
+        const sourceMode = inferImageSourceMode(image);
+        if (sourceMode !== filter) return false;
+      }
+      return true;
     });
-  }, [history, query, filter]);
-  const selectedImages = history.filter((image) => selectedIds.has(image.id));
+  }, [history, term, search.rows, knownImages, filter]);
+  const groupedImages = useMemo(
+    () => new Map([...selection.images, ...knownImages]),
+    [knownImages, selection.images],
+  );
   const selectedGroupIds = new Set(
     selectedImages.map((image) => image.versionGroupId).filter((id): id is string => Boolean(id)),
   );
   const selectedGroupId = selectedGroupIds.size === 1 ? [...selectedGroupIds][0]! : null;
   const selectedGroupSize = selectedGroupId
-    ? history.filter((image) => image.versionGroupId === selectedGroupId).length
+    ? Array.from(groupedImages.values()).filter((image) => image.versionGroupId === selectedGroupId).length
     : 0;
   const allPicked = galleryList.length > 0 && galleryList.every((image) => selectedIds.has(image.id));
   const armTimer = useRef<number | undefined>(undefined);
@@ -222,27 +252,31 @@ export default function RedesignStudio({
     if (armed === id) {
       setArmed(null);
       if (preview?.id === id) setPreview(null);
-      void onDeleteImage(id);
+      void Promise.resolve(onDeleteImage(id)).then(() => search.refresh());
       return;
     }
     setArmed(id);
     armTimer.current = window.setTimeout(() => setArmed(null), 2500);
   }
 
-  function toggleSelected(id: string) {
+  function toggleSelected(image: ImageRecord) {
     selectionEpochRef.current += 1;
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setSelection(current => toggleGallerySelection(current, image));
   }
 
   function exitSelecting() {
     selectionEpochRef.current += 1;
     setSelecting(false);
-    setSelectedIds(new Set());
+    setSelection(createGallerySelection());
+  }
+
+  function toggleVisibleSelection() {
+    const visibleIds = new Set(galleryList.map(image => image.id));
+    setSelection(current =>
+      allPicked
+        ? removeGallerySelection(current, visibleIds)
+        : addGallerySelection(current, galleryList),
+    );
   }
 
   async function batchDelete(mode: "selected" | "version-group") {
@@ -290,7 +324,10 @@ export default function RedesignStudio({
       const ids = group ? [targetGroupId!] : targetIds;
       const deletedIds = await onBatchDeleteImages(ids, mode);
       if (preview && deletedIds.includes(preview.id)) setPreview(null);
-      if (deletedIds.length) exitSelecting();
+      if (deletedIds.length) {
+        search.refresh();
+        exitSelecting();
+      }
     } finally {
       deleteBusyRef.current = false;
       setDeleting(false);
@@ -302,6 +339,22 @@ export default function RedesignStudio({
     if (!ok) return;
     setPreview(null);
     await onDeleteImage(image.id);
+    search.refresh();
+  }
+
+  function applySuggestion(item: (typeof SUGGESTIONS)[number]) {
+    setImageCreationMode("text");
+    setTextToImageDraft({ prompt: item.prompt, size: mapImageSizeToModelOption(item.size, model) });
+    focusPrompt();
+  }
+
+  function uploadToEdit() {
+    // Keep native picker activation within this tap, including on iOS.
+    flushSync(() => {
+      setImageCreationMode("edit");
+      setMobileComposerExpanded(true);
+    });
+    document.querySelector<HTMLInputElement>(".rd-studio [data-image-edit-upload]")?.click();
   }
 
   function focusPrompt() {
@@ -355,7 +408,7 @@ export default function RedesignStudio({
   function renderCard(image: ImageRecord, inRow: boolean) {
     const picking = selecting && !inRow;
     const picked = picking && selectedIds.has(image.id);
-    const open = () => (picking ? toggleSelected(image.id) : setPreview(image));
+    const open = () => (picking ? toggleSelected(image) : setPreview(image));
     return (
       <div
         key={image.id}
@@ -499,27 +552,31 @@ export default function RedesignStudio({
         {!days.length && !isGenerating ? (
           <div className="rd-empty">
             <h1>想画点什么？</h1>
-            <p>
-              输入画面构思即可显影成片
-              <span className="rd-empty__sugg-hint">，也可以挑选下方灵感快速试拍</span>。
-            </p>
+            <p>写下画面，或从一个示例开始。</p>
+            <div className="rd-empty-actions">
+              <button type="button" onClick={() => applySuggestion(SUGGESTIONS[0])}>试试示例 <span aria-hidden="true">↗</span></button>
+              <button type="button" onClick={uploadToEdit}><AppIcon name="image" size={15} /> 上传图片修改</button>
+            </div>
             <div className="rd-sugg">
-              {SUGGESTIONS.map((item) => (
+              {SUGGESTIONS.map((item) => {
+                const size = mapImageSizeToModelOption(item.size, model);
+                const aspect = sizeAspect(size);
+                const label = getSizeOptions(model).find(option => option.value === size)?.label.split(" ")[0] ?? aspect.label;
+                return (
                 <button
                   key={item.prompt}
                   type="button"
-                  onClick={() => {
-                    setTextToImageDraft({ prompt: item.prompt });
-                    focusPrompt();
-                  }}
+                  onClick={() => applySuggestion(item)}
                 >
                   <span className="rd-sugg__tag">
                     <span>{item.category}</span>
-                    <i aria-hidden="true">→</i>
+                    <span className="rd-sugg__ratio" style={{ "--example-aspect": aspect.w / aspect.h } as React.CSSProperties}>{label}</span>
+
                   </span>
                   <span className="rd-sugg__text">{item.prompt}</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -567,12 +624,12 @@ export default function RedesignStudio({
         <div className="rd-gbar">
           <div className="rd-gbar__title">
             <h2>图库</h2>
-            <span>{history.length}{hasMore ? "+" : ""} 张作品</span>
+            <span>{term ? (search.busy ? "搜索中…" : `找到 ${list.length}${search.more ? "+" : ""} 张`) : `${history.length}${hasMore ? "+" : ""} 张作品`}</span>
           </div>
           <span className="rd-grow" />
-          <input className="rd-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索提示词或模型" aria-label="搜索作品" />
+          <input className="rd-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索全部作品的提示词或模型" aria-label="搜索作品" />
           <div className="rd-seg">
-            {([["all", "全部"], ["text", "文生图"], ["edit", "图生图"]] as const).map(([value, label]) => (
+            {([["all", "全部"], ["text", "文生图"], ["edit", "图生图"], ["unknown", "其他"]] as const).map(([value, label]) => (
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
             ))}
           </div>
@@ -583,7 +640,7 @@ export default function RedesignStudio({
         {selecting && (
           <div className="rd-selbar" role="toolbar" aria-label="批量操作">
             <span aria-live="polite">已选 <b>{selectedImages.length}</b> 张</span>
-            <button type="button" className="rd-bb is-visible" disabled={!galleryList.length} onClick={() => setSelectedIds(allPicked ? new Set() : new Set(galleryList.map((image) => image.id)))}>
+            <button type="button" className="rd-bb is-visible" disabled={!galleryList.length} onClick={toggleVisibleSelection}>
               {allPicked ? "取消全选" : "全选"}
             </button>
             <span className="rd-grow" />
@@ -609,11 +666,19 @@ export default function RedesignStudio({
         {list.length ? (
           <>
             <div className="rd-grid">{list.map((image) => renderCard(image, false))}</div>
-            {renderLoadMore()}
           </>
-        ) : (
-          <div className="rd-empty is-small"><p>没有符合条件的作品</p></div>
-        )}
+        ) : !search.busy && !search.error ? (
+          <div className="rd-empty is-small"><p>{term ? "没有找到匹配的作品" : "没有符合条件的作品"}</p></div>
+        ) : null}
+        {term ? (
+          <div className="rd-more-wrap" aria-live="polite">
+            {search.busy ? "正在搜索全部作品…" : search.error ? (
+              <button type="button" className="rd-bb is-visible" onClick={search.retry}>搜索失败，重试</button>
+            ) : search.more ? (
+              <button type="button" className="rd-bb is-visible" onClick={search.loadMore}>加载更多匹配作品</button>
+            ) : null}
+          </div>
+        ) : renderLoadMore()}
       </>
     );
   }
@@ -755,6 +820,7 @@ function RedesignComposer({
   const { keyboardInset, visibleHeight } = useMobileKeyboardInset();
   const rootRef = useRef<HTMLElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const sheetModeMenu = useRef<HTMLDivElement>(null);
   const polishAbort = useRef<AbortController | null>(null);
   const dragStartRef = useRef<{ y: number; time: number } | null>(null);
   const dragMovedRef = useRef(false);
@@ -793,6 +859,38 @@ function RedesignComposer({
   const prompt = draft.prompt;
   const styleLabel = IMAGE_STYLE_PRESETS.find((preset) => preset.prompt === draft.stylePrompt)?.label ?? "无预设";
   const canSubmit = Boolean(prompt.trim()) && !generating && !polishing && available && prompt.length <= 12000;
+
+  useLayoutEffect(() => {
+    const menu = sheetModeMenu.current;
+    const anchor = menu?.parentElement;
+    const stage = anchor?.closest(".workspace-stage");
+    if (pop !== "mode" || mode === "text" || !menu || !anchor || !stage) return;
+
+    function position() {
+      if (!menu || !anchor || !stage) return;
+      const bounds = stage.getBoundingClientRect();
+      const trigger = anchor.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0);
+      const bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight);
+      const above = Math.max(0, trigger.top - top - 12);
+      const below = Math.max(0, bottom - trigger.bottom - 12);
+      const openUp = below < menu.scrollHeight + 2 && above > below;
+      menu.dataset.side = openUp ? "above" : "below";
+      menu.style.maxHeight = `${openUp ? above : below}px`;
+    }
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(stage);
+    if (rootRef.current) observer.observe(rootRef.current);
+    window.visualViewport?.addEventListener("resize", position);
+    window.visualViewport?.addEventListener("scroll", position);
+    return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener("resize", position);
+      window.visualViewport?.removeEventListener("scroll", position);
+    };
+  }, [pop, mode]);
 
   function collapseMobile() {
     setPop(null);
@@ -926,7 +1024,7 @@ function RedesignComposer({
     <div className="rd-popwrap">
       {token("mode", "模式", modeLabel)}
       {pop === "mode" && (
-        <div className="rd-pop" role="menu">
+        <div className="rd-pop" role="menu" ref={sheetModeMenu}>
           <h6>创作模式</h6>
           {CREATION_MODES.map(([id, label, hint]) => option(id, label, id === mode, () => setMode(id), hint))}
         </div>
@@ -1042,8 +1140,8 @@ function RedesignComposer({
         </button>
       ) : mode === "text" && prompt.trim() ? (
         <button type="button" className="rd-go rd-go--compact" disabled={!canSubmit} onClick={submit}>
-          <span>生成</span>
-          <span className="rd-go__cost">{isAdmin ? "免费" : cost}</span>
+          <span>生成 {draft.count} 张</span>
+          <span className="rd-go__cost">{isAdmin ? "免费" : `${cost} 积分`}</span>
         </button>
       ) : (
         <button
@@ -1248,7 +1346,7 @@ function RedesignComposer({
               <button type="button" className="rd-polish" disabled={!prompt.trim() || polishing || generating} onClick={() => void polish()}>
                 <AppIcon name="sparkles" size={13} />
                 {polishing ? "润色中…" : "润色"}
-                <span>{isAdmin ? "免费" : POLISH_PROMPT_CREDIT_COST}</span>
+                <span>{isAdmin ? "免费" : `${POLISH_PROMPT_CREDIT_COST} 积分`}</span>
               </button>
               {generating ? (
                 <button type="button" className="rd-go is-stop" onClick={onStop}>
@@ -1257,8 +1355,8 @@ function RedesignComposer({
                 </button>
               ) : (
                 <button type="button" className="rd-go" disabled={!canSubmit} onClick={submit}>
-                  <span>生成</span>
-                  <span className="rd-go__cost">{isAdmin ? "免费" : cost}</span>
+                  <span>生成 {draft.count} 张</span>
+                  <span className="rd-go__cost">{isAdmin ? "免费" : `${cost} 积分`}</span>
                 </button>
               )}
             </div>

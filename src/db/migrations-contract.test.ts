@@ -177,3 +177,26 @@ test("canvas connection migration keeps existing layouts compatible", () => {
     journal.entries.some(entry => entry.tag === "0031_canvas_connections"),
   );
 });
+
+test("image source mode migration preserves legacy rows as unknown", () => {
+  const sql = readFileSync(
+    "drizzle/0032_image_source_mode.sql",
+    "utf8",
+  );
+  assert.match(
+    sql,
+    /ADD COLUMN "source_mode" text/,
+  );
+  assert.match(
+    sql,
+    /CHECK \("source_mode" is null or "source_mode" in \('text', 'edit'\)\)/,
+  );
+  assert.doesNotMatch(sql, /DROP (TABLE|COLUMN)/i);
+  assert.doesNotMatch(sql, /UPDATE "image_generations"/i);
+  const journal = JSON.parse(
+    readFileSync("drizzle/meta/_journal.json", "utf8"),
+  ) as { entries: Array<{ tag: string }> };
+  assert.ok(
+    journal.entries.some(entry => entry.tag === "0032_image_source_mode"),
+  );
+});

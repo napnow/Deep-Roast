@@ -410,6 +410,7 @@ export default function Home() {
               activeMode === "chat" ? "is-active" : ""
             }`}
             aria-label="对话工作区"
+            data-chat-drawer-open={chatSidebarOpen || undefined}
             aria-hidden={activeMode !== "chat"}
             inert={activeMode !== "chat"}
           >
