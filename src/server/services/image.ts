@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import { getConfig } from "@/lib/config";
 import { mkdir, unlink, access, readFile, open, rename, chmod, type FileHandle } from "fs/promises";
 import path from "path";
@@ -54,8 +54,14 @@ import { providerIdempotencyKey } from "./request-idempotency";
 import { createImagePerformance, type ImagePerformance } from "./image-performance";
 import { imageConcurrency } from "./image-concurrency";
 import { imagePolicyError } from "./image-policy";
-import { resolveImageEditSource, snapshotImageEditSources } from "./image-edit-source";
+import {
+  resolveImageEditSource,
+  resolveImageEditVersionGroup,
+  snapshotImageEditSources,
+} from "./image-edit-source";
 import { planImageDeletions, type DeletableImage } from "./image-deletion";
+import { inferImageSourceMode } from "@/lib/image-library";
+import { buildImageHistorySearchFilter } from "./image-history-query";
 
 const MAX_PROMPT_LENGTH = 12000;
 
@@ -926,6 +932,7 @@ async function editImageOnceImpl(opts: {
   /** 内部批量调用复用同一次请求解析出的费用 */
   creditCostOverride?: number;
   source?: { sourceImageId: string; versionGroupId: string } | null;
+  uploadVersionGroupId?: string;
 }, perf: ImagePerformance): Promise<EditImageResult> {
   const {
     userId,
@@ -1071,6 +1078,12 @@ async function editImageOnceImpl(opts: {
       writtenPaths.push(...artifacts.writtenPaths);
 
       const imageId = crypto.randomUUID();
+      const versionGroupId = resolveImageEditVersionGroup(
+        opts.source?.versionGroupId,
+        opts.uploadVersionGroupId ??
+          (opts.source ? undefined : crypto.randomUUID()),
+        imageId,
+      );
       const [row] = await perf.measure("database", () =>
         db.transaction(async (tx) => {
           const inserted = await tx
@@ -1078,7 +1091,7 @@ async function editImageOnceImpl(opts: {
             .values({
               id: imageId,
               sourceImageId: opts.source?.sourceImageId ?? null,
-              versionGroupId: opts.source?.versionGroupId ?? imageId,
+              versionGroupId,
               prompt,
               model,
               imageUrl: artifacts.imageUrl,
@@ -1099,7 +1112,7 @@ async function editImageOnceImpl(opts: {
       return {
         id: row.id,
         sourceImageId: opts.source?.sourceImageId ?? null,
-        versionGroupId: opts.source?.versionGroupId ?? imageId,
+        versionGroupId,
         imageUrl: artifacts.imageUrl,
         thumbUrl: artifacts.thumbUrl,
         storageKey: artifacts.storageKey,
@@ -1226,6 +1239,7 @@ export async function runImageEditTasks(opts: {
   }
 
   const tasks = normalizeImageEditRequest(request, model);
+  const uploadVersionGroupIds = tasks.map(() => crypto.randomUUID());
   // Resolve before charging or dispatching: never trust a client-supplied parent.
   const resolvedSources = await Promise.all(tasks.map(task => resolveImageEditSource(
     userId, task.sourceImageId, task.targetImage,
@@ -1263,6 +1277,7 @@ export async function runImageEditTasks(opts: {
             ? [sources[taskIndex]?.image ?? task.targetImage, ...task.referenceImages]
             : sources[taskIndex]?.image ?? task.targetImage,
         source: sources[taskIndex],
+        uploadVersionGroupId: sources[taskIndex] ? undefined : uploadVersionGroupIds[taskIndex],
         prompt: task.prompt,
         modelOverride: model,
         size,
@@ -1294,11 +1309,7 @@ export async function listImageHistory(userId: string, limit = 50, offset = 0, q
   const rows = await db
     .select()
     .from(imageGenerations)
-    .where(and(
-      eq(imageGenerations.userId, userId),
-      query ? sql`(strpos(lower(${imageGenerations.prompt}), lower(${query})) > 0
-        OR strpos(lower(${imageGenerations.model}), lower(${query})) > 0)` : undefined,
-    ))
+    .where(buildImageHistorySearchFilter(userId, query))
     .orderBy(desc(imageGenerations.createdAt), desc(imageGenerations.id))
     .offset(offset)
     .limit(limit);
@@ -1353,7 +1364,7 @@ async function formatImageHistoryRows(rows: (typeof imageGenerations.$inferSelec
   );
   return formatted.map((row, index) => ({
     ...row,
-    sourceMode: rows[index]!.sourceImageId ? "edit" as const : "text" as const,
+    sourceMode: inferImageSourceMode(rows[index]!),
   }));
 }
 

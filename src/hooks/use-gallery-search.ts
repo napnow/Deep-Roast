@@ -6,15 +6,30 @@ import type { ImageRecord } from "@/types";
 
 const PAGE_SIZE = 50;
 
-export function useGallerySearch(term: string, account: string | null, history: ImageRecord[]) {
+export function mergeGallerySearchRows(
+  previous: readonly ImageRecord[],
+  incoming: readonly ImageRecord[],
+): ImageRecord[] {
+  return [
+    ...new Map(
+      [...previous, ...incoming].map(image => [image.id, image]),
+    ).values(),
+  ];
+}
+
+export function useGallerySearch(
+  term: string,
+  account: string | null,
+  refreshToken = "",
+) {
   const [page, setPage] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ key: "", rows: [] as ImageRecord[], more: false, busy: false, error: false });
-  const key = JSON.stringify([account, term]);
+  const key = JSON.stringify([account, term, refreshToken]);
   useEffect(() => {
     setPage(0);
     setResult({ key, rows: [], more: false, busy: Boolean(term), error: false });
-  }, [key, history, term]);
+  }, [key, term]);
 
   useEffect(() => {
     if (!term || !account) return;
@@ -28,15 +43,20 @@ export function useGallerySearch(term: string, account: string | null, history: 
         if (controller.signal.aborted) return;
         setResult(current => {
           const previous = page && current.key === key ? current.rows : [];
-          const merged = new Map([...previous, ...rows.slice(0, PAGE_SIZE)].map(image => [image.id, image]));
-          return { key, rows: [...merged.values()], more: rows.length > PAGE_SIZE, busy: false, error: false };
+          return {
+            key,
+            rows: mergeGallerySearchRows(previous, rows.slice(0, PAGE_SIZE)),
+            more: rows.length > PAGE_SIZE,
+            busy: false,
+            error: false,
+          };
         });
       } catch {
         if (!controller.signal.aborted) setResult(current => ({ ...current, busy: false, error: true }));
       }
     }, page ? 0 : 180);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [key, term, account, page, attempt, history]);
+  }, [key, term, account, page, attempt]);
   return {
     rows: result.key === key ? result.rows : [],
     more: result.key === key && result.more,
@@ -44,5 +64,10 @@ export function useGallerySearch(term: string, account: string | null, history: 
     error: result.key === key && result.error,
     loadMore() { if (!result.busy && result.more) { setResult(current => ({ ...current, busy: true })); setPage(page + 1); } },
     retry() { setAttempt(value => value + 1); },
+    refresh() {
+      setPage(0);
+      setResult(current => ({ ...current, rows: [], more: false, busy: Boolean(term), error: false }));
+      setAttempt(value => value + 1);
+    },
   };
 }

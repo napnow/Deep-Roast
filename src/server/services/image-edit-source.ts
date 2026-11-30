@@ -29,6 +29,14 @@ export async function resolveImageEditSource(userId: string, id: string | undefi
 
 type ResolvedSource = { sourceImageId: string; versionGroupId: string; image: string };
 
+export function resolveImageEditVersionGroup(
+  sourceVersionGroupId: string | null | undefined,
+  uploadVersionGroupId: string | null | undefined,
+  imageId: string,
+): string {
+  return sourceVersionGroupId || uploadVersionGroupId || imageId;
+}
+
 /** Read each authorized parent before dispatch, under its task's reference-size limit. */
 export async function snapshotImageEditSources(
   sources: (ResolvedSource | null)[],

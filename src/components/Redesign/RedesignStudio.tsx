@@ -44,6 +44,14 @@ import {
   type ImageBatch,
   type RedesignView,
 } from "./redesign-ui";
+import {
+  addGallerySelection,
+  createGallerySelection,
+  refreshGallerySelection,
+  removeGallerySelection,
+  selectedGalleryImages,
+  toggleGallerySelection,
+} from "./gallery-selection";
 
 const SUGGESTIONS: ReadonlyArray<{ category: string; size: string; prompt: string }> = [
   {
@@ -162,7 +170,7 @@ export default function RedesignStudio({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "text" | "edit">("all");
   const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selection, setSelection] = useState(createGallerySelection);
   const [deleting, setDeleting] = useState(false);
   const deleteBusyRef = useRef(false);
   const selectionEpochRef = useRef(0);
@@ -176,21 +184,37 @@ export default function RedesignStudio({
 
   const account = useDeepRoastStore(state => state.userSessionId);
   const term = view === "gallery" ? query.trim() : "";
-  const search = useGallerySearch(term, account, history);
+  const search = useGallerySearch(term, account, history[0]?.id ?? "");
   const knownImages = useMemo(() => new Map([...search.rows, ...history].map(image => [image.id, image])), [history, search.rows]);
+  useEffect(() => {
+    setSelection(current => refreshGallerySelection(current, knownImages));
+  }, [knownImages]);
+  useEffect(() => {
+    selectionEpochRef.current += 1;
+    setSelection(createGallerySelection());
+    setSelecting(false);
+  }, [account]);
+  const selectedIds = selection.ids;
+  const selectedImages = selectedGalleryImages(selection);
   const galleryList = useMemo(() => {
     return (term ? search.rows : history).map(image => knownImages.get(image.id) ?? image).filter((image) => {
-      if (filter !== "all" && (image.sourceMode ?? "unknown") !== filter) return false;
+      if (filter !== "all") {
+        const sourceMode = image.sourceMode ?? "unknown";
+        if (filter === "text" ? sourceMode === "edit" : sourceMode !== "edit") return false;
+      }
       return true;
     });
   }, [history, term, search.rows, knownImages, filter]);
-  const selectedImages = Array.from(knownImages.values()).filter((image) => selectedIds.has(image.id));
+  const groupedImages = useMemo(
+    () => new Map([...selection.images, ...knownImages]),
+    [knownImages, selection.images],
+  );
   const selectedGroupIds = new Set(
     selectedImages.map((image) => image.versionGroupId).filter((id): id is string => Boolean(id)),
   );
   const selectedGroupId = selectedGroupIds.size === 1 ? [...selectedGroupIds][0]! : null;
   const selectedGroupSize = selectedGroupId
-    ? Array.from(knownImages.values()).filter((image) => image.versionGroupId === selectedGroupId).length
+    ? Array.from(groupedImages.values()).filter((image) => image.versionGroupId === selectedGroupId).length
     : 0;
   const allPicked = galleryList.length > 0 && galleryList.every((image) => selectedIds.has(image.id));
   const armTimer = useRef<number | undefined>(undefined);
@@ -227,27 +251,31 @@ export default function RedesignStudio({
     if (armed === id) {
       setArmed(null);
       if (preview?.id === id) setPreview(null);
-      void onDeleteImage(id);
+      void Promise.resolve(onDeleteImage(id)).then(() => search.refresh());
       return;
     }
     setArmed(id);
     armTimer.current = window.setTimeout(() => setArmed(null), 2500);
   }
 
-  function toggleSelected(id: string) {
+  function toggleSelected(image: ImageRecord) {
     selectionEpochRef.current += 1;
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setSelection(current => toggleGallerySelection(current, image));
   }
 
   function exitSelecting() {
     selectionEpochRef.current += 1;
     setSelecting(false);
-    setSelectedIds(new Set());
+    setSelection(createGallerySelection());
+  }
+
+  function toggleVisibleSelection() {
+    const visibleIds = new Set(galleryList.map(image => image.id));
+    setSelection(current =>
+      allPicked
+        ? removeGallerySelection(current, visibleIds)
+        : addGallerySelection(current, galleryList),
+    );
   }
 
   async function batchDelete(mode: "selected" | "version-group") {
@@ -295,7 +323,10 @@ export default function RedesignStudio({
       const ids = group ? [targetGroupId!] : targetIds;
       const deletedIds = await onBatchDeleteImages(ids, mode);
       if (preview && deletedIds.includes(preview.id)) setPreview(null);
-      if (deletedIds.length) exitSelecting();
+      if (deletedIds.length) {
+        search.refresh();
+        exitSelecting();
+      }
     } finally {
       deleteBusyRef.current = false;
       setDeleting(false);
@@ -307,6 +338,7 @@ export default function RedesignStudio({
     if (!ok) return;
     setPreview(null);
     await onDeleteImage(image.id);
+    search.refresh();
   }
 
   function applySuggestion(item: (typeof SUGGESTIONS)[number]) {
@@ -375,7 +407,7 @@ export default function RedesignStudio({
   function renderCard(image: ImageRecord, inRow: boolean) {
     const picking = selecting && !inRow;
     const picked = picking && selectedIds.has(image.id);
-    const open = () => (picking ? toggleSelected(image.id) : setPreview(image));
+    const open = () => (picking ? toggleSelected(image) : setPreview(image));
     return (
       <div
         key={image.id}
@@ -607,7 +639,7 @@ export default function RedesignStudio({
         {selecting && (
           <div className="rd-selbar" role="toolbar" aria-label="批量操作">
             <span aria-live="polite">已选 <b>{selectedImages.length}</b> 张</span>
-            <button type="button" className="rd-bb is-visible" disabled={!galleryList.length} onClick={() => setSelectedIds(allPicked ? new Set() : new Set(galleryList.map((image) => image.id)))}>
+            <button type="button" className="rd-bb is-visible" disabled={!galleryList.length} onClick={toggleVisibleSelection}>
               {allPicked ? "取消全选" : "全选"}
             </button>
             <span className="rd-grow" />

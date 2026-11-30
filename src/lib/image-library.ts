@@ -8,6 +8,14 @@ export interface ImageHistoryGroup {
   images: LibraryImage[];
 }
 
+export function inferImageSourceMode(
+  image: Pick<ImageRecord, "id" | "sourceImageId" | "versionGroupId">,
+): ImageSourceMode {
+  if (image.sourceImageId) return "edit";
+  if (image.versionGroupId && image.versionGroupId !== image.id) return "edit";
+  return "unknown";
+}
+
 export function mergeImageSourceModes(
   images: ImageRecord[],
   sourceMap: Record<string, ImageSourceMode>,
@@ -27,7 +35,10 @@ export function filterImages(
   return images.filter(
     (image) =>
       (!needle || image.prompt.toLowerCase().includes(needle)) &&
-      (mode === "all" || image.sourceMode === mode),
+      (mode === "all" ||
+        (mode === "text"
+          ? image.sourceMode !== "edit"
+          : image.sourceMode === "edit")),
   );
 }
 
