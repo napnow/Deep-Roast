@@ -14,5 +14,5 @@ export const GET = handleRoute(async (req) => {
     || !Number.isInteger(offset) || offset < 0 || offset > 1_000_000) {
     throw new ApiError("作品分页参数无效", 400, "INVALID_IMAGE_HISTORY_PAGE");
   }
-  return jsonOk(await listImageHistory(userId, limit, offset));
+  return jsonOk(await listImageHistory(userId, limit, offset, params.get("q")?.trim() || ""));
 });

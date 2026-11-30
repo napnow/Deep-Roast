@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { getConfig } from "@/lib/config";
 import { mkdir, unlink, access, readFile, open, rename, chmod, type FileHandle } from "fs/promises";
 import path from "path";
@@ -1290,11 +1290,15 @@ export async function runImageEditTasks(opts: {
   };
 }
 
-export async function listImageHistory(userId: string, limit = 50, offset = 0) {
+export async function listImageHistory(userId: string, limit = 50, offset = 0, query = "") {
   const rows = await db
     .select()
     .from(imageGenerations)
-    .where(eq(imageGenerations.userId, userId))
+    .where(and(
+      eq(imageGenerations.userId, userId),
+      query ? sql`(strpos(lower(${imageGenerations.prompt}), lower(${query})) > 0
+        OR strpos(lower(${imageGenerations.model}), lower(${query})) > 0)` : undefined,
+    ))
     .orderBy(desc(imageGenerations.createdAt), desc(imageGenerations.id))
     .offset(offset)
     .limit(limit);
@@ -1304,7 +1308,7 @@ export async function listImageHistory(userId: string, limit = 50, offset = 0) {
 
 /** Resolve stored paths to user-facing protected URLs, including legacy records. */
 async function formatImageHistoryRows(rows: (typeof imageGenerations.$inferSelect)[]) {
-  return Promise.all(
+  const formatted = await Promise.all(
     rows.map(async (row) => {
       if (row.storageKey) {
         const imageUrl = protectedImageUrl(row.storageKey);
@@ -1347,6 +1351,10 @@ async function formatImageHistoryRows(rows: (typeof imageGenerations.$inferSelec
       }
     }),
   );
+  return formatted.map((row, index) => ({
+    ...row,
+    sourceMode: rows[index]!.sourceImageId ? "edit" as const : "text" as const,
+  }));
 }
 
 /** Fetch exact owned canvas images, independently of the recent-history limit. */
