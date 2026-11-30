@@ -29,6 +29,10 @@ test("redesign studio keeps feature parity with the classic workspace", () => {
     shellCss,
     /\.rd-composer\.is-sheet \.rd-composer__expandable\{display:flex;flex-direction:column;flex:1 1 auto;min-height:0\}/,
   );
+  assert.match(shellCss, /\.rd-go:not\(:has\(\.rd-go__cost\)\)\{padding:0 18px;justify-content:center/);
+  assert.match(shellCss, /\.rd-go\.is-stop\{padding:0 16px 0 14px;justify-content:center/);
+  assert.match(studio, /className="rd-go is-stop"/);
+  assert.match(studio, /className="rd-go rd-go--compact is-stop"/);
   const groupRoute = readFileSync(
     "src/app/api/image-history/version-group/[groupId]/route.ts",
     "utf8",
