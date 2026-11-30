@@ -838,6 +838,7 @@ async function generateImageImpl(opts: {
         imageUrl: artifacts.imageUrl,
         thumbUrl: artifacts.thumbUrl,
         storageKey: artifacts.storageKey,
+        sourceMode: "text",
         prompt,
         model,
         size: storedSize,
@@ -900,6 +901,7 @@ export type EditImageResult = {
   storageKey?: string;
   sourceImageId?: string | null;
   versionGroupId?: string;
+  sourceMode: "edit";
 };
 
 /** 执行一次上游图像编辑请求并落盘一个结果。 */
@@ -1121,6 +1123,7 @@ async function editImageOnceImpl(opts: {
         prompt,
         model,
         size,
+        sourceMode: "edit",
       };
     } catch (err) {
       lastEditError = err;
