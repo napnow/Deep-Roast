@@ -1134,7 +1134,10 @@ function RedesignComposer({
         <span>{compactPromptText}</span>
       </button>
       {generating ? (
-        <button type="button" className="rd-go rd-go--compact" onClick={onStop}>停止</button>
+        <button type="button" className="rd-go rd-go--compact is-stop" onClick={onStop}>
+          <i className="rd-go__stop-icon" aria-hidden="true" />
+          <span>停止</span>
+        </button>
       ) : mode === "text" && prompt.trim() ? (
         <button type="button" className="rd-go rd-go--compact" disabled={!canSubmit} onClick={submit}>
           <span>生成 {draft.count} 张</span>
@@ -1346,7 +1349,10 @@ function RedesignComposer({
                 <span>{isAdmin ? "免费" : `${POLISH_PROMPT_CREDIT_COST} 积分`}</span>
               </button>
               {generating ? (
-                <button type="button" className="rd-go" onClick={onStop}>停止</button>
+                <button type="button" className="rd-go is-stop" onClick={onStop}>
+                  <i className="rd-go__stop-icon" aria-hidden="true" />
+                  <span>停止</span>
+                </button>
               ) : (
                 <button type="button" className="rd-go" disabled={!canSubmit} onClick={submit}>
                   <span>生成 {draft.count} 张</span>
