@@ -31,8 +31,14 @@ test("redesign studio keeps feature parity with the classic workspace", () => {
   );
   assert.match(shellCss, /\.rd-go:not\(:has\(\.rd-go__cost\)\)\{padding:0 18px;justify-content:center/);
   assert.match(shellCss, /\.rd-go\.is-stop\{padding:0 16px 0 14px;justify-content:center/);
+  assert.match(shellCss, /\.rd-lb-prompt\{[^}]*overflow-y:auto/);
+  assert.match(shellCss, /\.rd-bp\.is-clamped\{[^}]*-webkit-line-clamp:3/);
+  assert.match(shellCss, /\.rd-card\.is-row\.is-portrait\.is-solo\{height:var\(--rd-row-portrait-solo-h\)\}/);
   assert.match(studio, /className="rd-go is-stop"/);
   assert.match(studio, /className="rd-go rd-go--compact is-stop"/);
+  assert.match(studio, /className="rd-lightbox-dialog"/);
+  assert.match(studio, /className="rd-lb-prompt"/);
+  assert.match(studio, /className="rd-bp-toggle"/);
   const groupRoute = readFileSync(
     "src/app/api/image-history/version-group/[groupId]/route.ts",
     "utf8",

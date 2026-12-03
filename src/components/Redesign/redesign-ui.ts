@@ -85,7 +85,7 @@ const KNOWN_ASPECT_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function sizeAspect(size: string): { w: number; h: number; label: string } {
-  const match = /^(\d+)\s*[x×]\s*(\d+)$/.exec((size || "").trim());
+  const match = /^(\d+)\s*[x×:]\s*(\d+)$/.exec((size || "").trim());
   if (!match) return { w: 1, h: 1, label: size || "1:1" };
   const w = Number(match[1]);
   const h = Number(match[2]);
@@ -94,6 +94,33 @@ export function sizeAspect(size: string): { w: number; h: number; label: string 
   if (presetLabel) return { w, h, label: presetLabel };
   const g = greatestCommonDivisor(w, h);
   return { w, h, label: `${w / g}:${h / g}` };
+}
+
+export type AspectShape = "portrait" | "square" | "landscape";
+
+export function classifyAspectShape(size: string): AspectShape {
+  const { w, h } = sizeAspect(size);
+  const ratio = w / h;
+  if (ratio < 0.88) return "portrait";
+  if (ratio > 1.14) return "landscape";
+  return "square";
+}
+
+export function rowCardShapeClass(size: string, batchCount: number): string {
+  const shape = classifyAspectShape(size);
+  return `is-${shape}${batchCount <= 1 ? " is-solo" : ""}`;
+}
+
+export function shouldOfferPromptToggle(prompt: string, maxUnits = 76): boolean {
+  const normalized = prompt.trim();
+  if (!normalized) return false;
+  if (normalized.includes("\n")) return true;
+  let units = 0;
+  for (const ch of normalized) {
+    units += ch.charCodeAt(0) > 0x2e7f ? 1.8 : 1;
+    if (units > maxUnits) return true;
+  }
+  return false;
 }
 
 /** 旧表单把风格拼成「风格\n\n提示词」，这里拆回来，用于展示和「复用参数」。 */

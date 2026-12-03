@@ -9,6 +9,7 @@ import type { ImageRecord } from "@/types";
 import { DEFAULT_IMAGE_MODEL_CREDIT_COST, IMAGE_STYLE_PRESETS } from "@/types";
 import { useDeepRoastStore } from "@/lib/store";
 import { useConfirm } from "@/components/ConfirmProvider";
+import Dialog from "@/components/ui/Dialog";
 import { AppIcon } from "@/components/ui/icons";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
 import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
@@ -40,6 +41,8 @@ import {
   clockLabel,
   dayLabel,
   groupImageBatches,
+  rowCardShapeClass,
+  shouldOfferPromptToggle,
   sizeAspect,
   splitStylePrompt,
   type ImageBatch,
@@ -74,6 +77,59 @@ const MODE_LABEL: Record<ImageBatch["mode"], string> = { text: "文生图", edit
 function aspectStyle(size: string) {
   const { w, h } = sizeAspect(size);
   return { aspectRatio: `${w} / ${h}` };
+}
+
+function BatchPrompt({
+  text,
+  clampOnly = false,
+}: {
+  text: string;
+  clampOnly?: boolean;
+}) {
+  const display = text || "未命名作品";
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(() => !clampOnly && shouldOfferPromptToggle(display));
+  const textRef = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    if (clampOnly || expanded) return;
+    const el = textRef.current;
+    if (!el) return;
+    const check = () => {
+      setOverflowing(el.scrollHeight - el.clientHeight > 2);
+    };
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [display, expanded, clampOnly]);
+
+  const clamped = clampOnly || !expanded;
+  const showToggle = !clampOnly && (expanded || overflowing);
+
+  return (
+    <div className={`rd-bp-wrap${expanded ? " is-expanded" : ""}`}>
+      <p ref={textRef} className={`rd-bp${clamped ? " is-clamped" : " is-expanded"}`}>
+        {display}
+      </p>
+      {showToggle && (
+        <button
+          type="button"
+          className="rd-bp-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          <span>{expanded ? "收起提示词" : "展开全文"}</span>
+          <AppIcon
+            name="chevron-down"
+            size={12}
+            className={`rd-bp-toggle__icon${expanded ? " is-open" : ""}`}
+          />
+        </button>
+      )}
+    </div>
+  );
 }
 
 function useElapsedSeconds(startedAt: number | null, active: boolean) {
@@ -236,15 +292,6 @@ export default function RedesignStudio({
     return out;
   }, [history]);
 
-  useEffect(() => {
-    if (!preview) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPreview(null);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [preview]);
-
   useEffect(() => () => window.clearTimeout(armTimer.current), []);
 
   function armDelete(id: string) {
@@ -405,14 +452,15 @@ export default function RedesignStudio({
     );
   }
 
-  function renderCard(image: ImageRecord, inRow: boolean) {
+  function renderCard(image: ImageRecord, inRow: boolean, batchCount = 1) {
     const picking = selecting && !inRow;
     const picked = picking && selectedIds.has(image.id);
     const open = () => (picking ? toggleSelected(image) : setPreview(image));
+    const rowClasses = inRow ? ` is-row ${rowCardShapeClass(image.size, batchCount)}` : "";
     return (
       <div
         key={image.id}
-        className={`rd-card${inRow ? " is-row" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}`}
+        className={`rd-card${rowClasses}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}`}
         style={inRow ? aspectStyle(image.size) : undefined}
         role="button"
         tabIndex={0}
@@ -473,23 +521,27 @@ export default function RedesignStudio({
     if (!isGenerating || !request) return null;
     const parts = splitStylePrompt(request.prompt);
     const count = Math.min(5, Math.max(1, request.count || 1));
+    const liveShape = rowCardShapeClass(request.size, count);
     return (
       <section className="rd-batch is-live" aria-live="polite">
         <header className="rd-bh">
-          <p className="rd-bp">{parts.prompt}</p>
+          <BatchPrompt text={parts.prompt} clampOnly />
           <div className="rd-bm">
-            <span className="rd-tag">{request.mode === "edit" ? "图生图" : "文生图"}</span>
-            <span>{sizeAspect(request.size).label}</span>
-            <span>× {count}</span>
-            {parts.styleLabel && <span>{parts.styleLabel}</span>}
-            <span className="rd-live">焙制中 · {formatTime(elapsed)}</span>
-            <span className="rd-grow" />
-            <button type="button" className="rd-bb is-visible" onClick={onStopGenerate}>停止生成</button>
+            <div className="rd-bm__info">
+              <span className="rd-tag">{request.mode === "edit" ? "图生图" : "文生图"}</span>
+              <span>{sizeAspect(request.size).label}</span>
+              <span>× {count}</span>
+              {parts.styleLabel && <span>{parts.styleLabel}</span>}
+              <span className="rd-live">焙制中 · {formatTime(elapsed)}</span>
+            </div>
+            <div className="rd-bm__acts">
+              <button type="button" className="rd-bb is-visible" onClick={onStopGenerate}>停止生成</button>
+            </div>
           </div>
         </header>
         <div className="rd-brow">
           {Array.from({ length: count }, (_, index) => (
-            <div key={index} className="rd-card is-row is-dev" style={aspectStyle(request.size)}>
+            <div key={index} className={`rd-card is-row is-dev ${liveShape}`} style={aspectStyle(request.size)}>
               <div className="rd-orb"><ThinkingOrb state="working" size={64} /></div>
               {index === 0 && <ImageGenStageIndicator elapsedSeconds={elapsed} className="rd-stage" />}
             </div>
@@ -589,22 +641,25 @@ export default function RedesignStudio({
                   return (
                     <section key={batch.key} className="rd-batch">
                       <header className="rd-bh">
-                        <p className="rd-bp">{parts.prompt || "未命名作品"}</p>
+                        <BatchPrompt text={parts.prompt || "未命名作品"} />
                         <div className="rd-bm">
-                          <span className="rd-tag">{MODE_LABEL[batch.mode]}</span>
-                          <span>{batch.model}</span>
-                          <span>{sizeAspect(batch.size).label}</span>
-                          <span>× {batch.images.length}</span>
-                          {parts.styleLabel && <span>{parts.styleLabel}</span>}
-                          <span>{clockLabel(batch.createdAt)}</span>
-                          <span className="rd-grow" />
-                          <button type="button" className="rd-bb" onClick={() => reuse(batch)} title="把提示词和参数放回输入框">复用参数</button>
-                          {batch.mode !== "edit" && (
-                            <button type="button" className="rd-bb" onClick={() => again(batch)} disabled={generating}>再来一批</button>
-                          )}
+                          <div className="rd-bm__info">
+                            <span className="rd-tag">{MODE_LABEL[batch.mode]}</span>
+                            <span>{batch.model}</span>
+                            <span>{sizeAspect(batch.size).label}</span>
+                            <span>× {batch.images.length}</span>
+                            {parts.styleLabel && <span>{parts.styleLabel}</span>}
+                            <span>{clockLabel(batch.createdAt)}</span>
+                          </div>
+                          <div className="rd-bm__acts">
+                            <button type="button" className="rd-bb" onClick={() => reuse(batch)} title="把提示词和参数放回输入框">复用参数</button>
+                            {batch.mode !== "edit" && (
+                              <button type="button" className="rd-bb" onClick={() => again(batch)} disabled={generating}>再来一批</button>
+                            )}
+                          </div>
                         </div>
                       </header>
-                      <div className="rd-brow">{batch.images.map((image) => renderCard(image, true))}</div>
+                      <div className="rd-brow">{batch.images.map((image) => renderCard(image, true, batch.images.length))}</div>
                     </section>
                   );
                 })}
@@ -711,54 +766,79 @@ export default function RedesignStudio({
           onEditImageBatch={onEditImageBatch}
         />
       )}
-      {preview && (
-        <div className="rd-lightbox" role="dialog" aria-modal="true" aria-label="作品大图" onClick={() => setPreview(null)}>
-          <figure onClick={(event) => event.stopPropagation()}>
-            {previewFailed ? (
-              <div className="rd-lb-fail" role="status">
-                <span>原图加载失败，请检查网络后重试。</span>
-                <button type="button" className="rd-bb is-visible" onClick={() => { setFailedPreviewId(null); setPreviewRetry((value) => value + 1); }}>重新加载原图</button>
+      <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} label="作品大图" className="rd-lightbox-dialog">
+        {preview && (
+          <div
+            className="rd-lightbox"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setPreview(null);
+            }}
+          >
+            <figure>
+              <button
+                type="button"
+                className="rd-lb-close"
+                autoFocus
+                onClick={() => setPreview(null)}
+                aria-label="关闭大图预览"
+                title="关闭"
+              >
+                <AppIcon name="close" size={16} />
+              </button>
+              <div className="rd-lb-media">
+                {previewFailed ? (
+                  <div className="rd-lb-fail" role="status">
+                    <span>原图加载失败，请检查网络后重试。</span>
+                    <button type="button" className="rd-bb is-visible" onClick={() => { setFailedPreviewId(null); setPreviewRetry((value) => value + 1); }}>重新加载原图</button>
+                  </div>
+                ) : (
+                  <img key={`${preview.id}:${previewRetry}`} src={preview.imageUrl} alt={preview.prompt} onError={() => setFailedPreviewId(preview.id)} />
+                )}
               </div>
-            ) : (
-              <img key={`${preview.id}:${previewRetry}`} src={preview.imageUrl} alt={preview.prompt} onError={() => setFailedPreviewId(preview.id)} />
-            )}
-            <figcaption>
-              <p>{splitStylePrompt(preview.prompt).prompt}</p>
-              <span>{preview.model} · {preview.size} · {dayLabel(preview.createdAt)} {clockLabel(preview.createdAt)}</span>
-              <div>
-                <button type="button" className="rd-bb is-visible" onClick={() => continueEditing(preview)}>
-                  <AppIcon name="edit" size={13} />
-                  继续修改
-                </button>
-                <button
-                  type="button"
-                  className="rd-bb is-visible"
-                  disabled={previewDownload.status === "pending"}
-                  aria-busy={previewDownload.status === "pending"}
-                  onClick={() => void previewDownload.run((signal) => downloadImage(preview, signal), "已发起下载", "下载未完成，请检查网络后重试。")}
-                >
-                  <AppIcon name="download" size={13} />
-                  {previewDownload.status === "pending" ? "准备下载…" : previewDownload.status === "success" ? "已发起下载" : "下载原图"}
-                </button>
-                <button
-                  type="button"
-                  className="rd-bb is-visible"
-                  disabled={previewCopy.status === "pending"}
-                  onClick={() => void previewCopy.run(() => copyText(preview.prompt), "提示词已复制")}
-                >
-                  <AppIcon name="copy" size={13} />
-                  {previewCopy.status === "pending" ? "正在复制…" : previewCopy.status === "success" ? "已复制" : "复制提示词"}
-                </button>
-                <button type="button" className="rd-bb is-visible is-danger" onClick={() => void deleteFromPreview(preview)}>
-                  <AppIcon name="trash" size={13} />
-                  删除
-                </button>
-                <button type="button" className="rd-bb is-visible" onClick={() => setPreview(null)}>关闭</button>
-              </div>
-            </figcaption>
-          </figure>
-        </div>
-      )}
+              <figcaption>
+                <div key={preview.id} className="rd-lb-prompt" tabIndex={0} role="region" aria-label="作品提示词">
+                  <p>{splitStylePrompt(preview.prompt).prompt || "未命名作品"}</p>
+                </div>
+                <div className="rd-lb-footer">
+                  <span className="rd-lb-meta">
+                    {preview.model} · {sizeAspect(preview.size).label} ({preview.size}) · {dayLabel(preview.createdAt)} {clockLabel(preview.createdAt)}
+                  </span>
+                  <div className="rd-lb-actions">
+                    <button type="button" className="rd-bb is-visible" onClick={() => continueEditing(preview)}>
+                      <AppIcon name="edit" size={13} />
+                      继续修改
+                    </button>
+                    <button
+                      type="button"
+                      className="rd-bb is-visible"
+                      disabled={previewDownload.status === "pending"}
+                      aria-busy={previewDownload.status === "pending"}
+                      onClick={() => void previewDownload.run((signal) => downloadImage(preview, signal), "已发起下载", "下载未完成，请检查网络后重试。")}
+                    >
+                      <AppIcon name="download" size={13} />
+                      {previewDownload.status === "pending" ? "准备下载…" : previewDownload.status === "success" ? "已发起下载" : "下载原图"}
+                    </button>
+                    <button
+                      type="button"
+                      className="rd-bb is-visible"
+                      disabled={previewCopy.status === "pending"}
+                      onClick={() => void previewCopy.run(() => copyText(preview.prompt), "提示词已复制")}
+                    >
+                      <AppIcon name="copy" size={13} />
+                      {previewCopy.status === "pending" ? "正在复制…" : previewCopy.status === "success" ? "已复制" : "复制提示词"}
+                    </button>
+                    <button type="button" className="rd-bb is-visible is-danger" onClick={() => void deleteFromPreview(preview)}>
+                      <AppIcon name="trash" size={13} />
+                      删除
+                    </button>
+                    <button type="button" className="rd-bb is-visible" onClick={() => setPreview(null)}>关闭</button>
+                  </div>
+                </div>
+              </figcaption>
+            </figure>
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }
