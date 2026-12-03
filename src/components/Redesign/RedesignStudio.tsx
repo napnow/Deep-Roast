@@ -250,6 +250,7 @@ export default function RedesignStudio({
     selectionEpochRef.current += 1;
     setSelection(createGallerySelection());
     setSelecting(false);
+    setPreview(null);
   }, [account]);
   const selectedIds = selection.ids;
   const selectedImages = selectedGalleryImages(selection);
@@ -275,6 +276,7 @@ export default function RedesignStudio({
     : 0;
   const allPicked = galleryList.length > 0 && galleryList.every((image) => selectedIds.has(image.id));
   const armTimer = useRef<number | undefined>(undefined);
+  const lightboxBackdropDownRef = useRef(false);
 
   const isGenerating = imageTask.status === "generating";
   const elapsed = useElapsedSeconds(imageTask.startedAt, isGenerating);
@@ -766,19 +768,26 @@ export default function RedesignStudio({
           onEditImageBatch={onEditImageBatch}
         />
       )}
-      <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} label="作品大图" className="rd-lightbox-dialog">
+      <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} label="作品大图" className="rd-lightbox-dialog" historyGuard>
         {preview && (
           <div
             className="rd-lightbox"
+            onPointerDown={(event) => {
+              lightboxBackdropDownRef.current = event.target === event.currentTarget;
+            }}
             onClick={(event) => {
-              if (event.target === event.currentTarget) setPreview(null);
+              // Only close when the press *started* on the backdrop, so dragging a
+              // text selection off the prompt (and releasing there) keeps the preview.
+              if (lightboxBackdropDownRef.current && event.target === event.currentTarget) {
+                setPreview(null);
+              }
+              lightboxBackdropDownRef.current = false;
             }}
           >
             <figure>
               <button
                 type="button"
                 className="rd-lb-close"
-                autoFocus
                 onClick={() => setPreview(null)}
                 aria-label="关闭大图预览"
                 title="关闭"

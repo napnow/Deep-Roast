@@ -14,6 +14,8 @@ interface DialogProps {
   label: string;
   className?: string;
   keepMounted?: boolean;
+  /** Consume the system back gesture (Android/WeChat) to close this dialog instead of leaving the page. */
+  historyGuard?: boolean;
   children: ReactNode;
 }
 
@@ -24,6 +26,7 @@ export default function Dialog({
   label,
   className = "",
   keepMounted = false,
+  historyGuard = false,
   children,
 }: DialogProps) {
   const mounted = useSyncExternalStore(
@@ -33,6 +36,7 @@ export default function Dialog({
   );
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onClose);
+  const historyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -51,6 +55,40 @@ export default function Dialog({
       }
     };
   }, [mounted, open]);
+
+  // Optional history entry: on Android/HarmonyOS/WeChat the edge-swipe back
+  // gesture otherwise navigates away from the page instead of closing the dialog.
+  useEffect(() => {
+    if (!mounted || !historyGuard) return;
+    if (!open) {
+      const key = historyKeyRef.current;
+      historyKeyRef.current = null;
+      // Closed by the UI (button/Escape): drop the entry we pushed on open.
+      if (key && window.history.state?.__dialogHistoryKey === key) {
+        window.history.back();
+      }
+      return;
+    }
+    if (historyKeyRef.current) return;
+    const key = `dialog-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    historyKeyRef.current = key;
+    window.history.pushState(
+      { ...(window.history.state ?? {}), __dialogHistoryKey: key },
+      "",
+    );
+  }, [mounted, open, historyGuard]);
+
+  useEffect(() => {
+    if (!open || !historyGuard) return;
+    const onPopState = () => {
+      if (!historyKeyRef.current) return;
+      // The browser already consumed our entry; just close the dialog.
+      historyKeyRef.current = null;
+      closeRef.current();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [open, historyGuard]);
 
   if (!mounted || (!open && !keepMounted)) return null;
   return createPortal(
