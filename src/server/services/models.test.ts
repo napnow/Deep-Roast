@@ -63,13 +63,15 @@ test("saved catalog configuration keeps local HTTP compatibility", () => {
   );
 });
 
-test("POST model catalog route requires an administrator", () => {
+test("GET and POST model catalog routes require an administrator", () => {
   const source = readFileSync("src/app/api/models/route.ts", "utf8");
-  const postSource = source.slice(source.indexOf("export const POST"));
+  const postIndex = source.indexOf("export const POST");
+  const getSource = source.slice(source.indexOf("export const GET"), postIndex);
+  const postSource = source.slice(postIndex);
 
-  assert.match(source, /import\s+\{\s*requireActiveUser,\s*requireAdmin\s*\}/);
+  assert.doesNotMatch(source, /requireActiveUser/);
+  assert.match(getSource, /await requireAdmin\(req\)/);
   assert.match(postSource, /await requireAdmin\(req\)/);
-  assert.doesNotMatch(postSource, /requireActiveUser\(req\)/);
 });
 
 test("model catalog failures do not log raw upstream error objects", () => {

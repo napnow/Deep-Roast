@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { imageModelCreditCosts } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { ApiError } from "@/server/http";
+import { isPgMissingRelation } from "@/server/pg-error";
 import { DEFAULT_IMAGE_MODEL_CREDIT_COST } from "@/types";
 
 export { DEFAULT_IMAGE_MODEL_CREDIT_COST };
@@ -44,12 +45,7 @@ export function calculateImageCreditCost(
 }
 
 function isMissingRelation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "42P01"
-  );
+  return isPgMissingRelation(error);
 }
 
 function safeStoredCost(value: number | null | undefined): number {

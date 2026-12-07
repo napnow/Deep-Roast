@@ -10,6 +10,7 @@ import {
 } from "@/server/providers/llm";
 import { assertPublicHttpsUrl } from "@/server/safe-http";
 import { ApiError } from "@/server/http";
+import { isPgMissingRelation } from "@/server/pg-error";
 import {
   decryptLlmConfigKey,
   encryptLlmConfigKey,
@@ -113,12 +114,7 @@ function maskKey(key: string) {
 }
 
 function isMissingRelation(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "42P01"
-  );
+  return isPgMissingRelation(error);
 }
 
 function parseLegacyModelIds(raw: string[] | string | null | undefined): string[] {
