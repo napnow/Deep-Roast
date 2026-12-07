@@ -11,6 +11,7 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { hashPassword, setAuthCookie, signToken } from "@/lib/auth";
 import { normalizeInviteCode } from "@/lib/invitation";
 import { ApiError, readJson } from "@/server/http";
+import { isPgUniqueViolation } from "@/server/pg-error";
 import { enforceRateLimit, getClientIp } from "@/server/rate-limit";
 import { assertPasswordStrength } from "@/server/services/auth-password";
 import { createInviteCode } from "@/server/services/invitation-code";
@@ -47,35 +48,19 @@ function shouldSkipIpLimit(ip: string, enabled: boolean): boolean {
   return BYPASS_IPS.includes(ip);
 }
 
-function errorText(err: unknown): string {
-  const e = err as {
-    message?: string;
-    constraint?: string;
-    detail?: string;
-  };
-  return [e?.message, e?.constraint, e?.detail].filter(Boolean).join(" ");
-}
-
-function isUniqueViolation(err: unknown, names: string[]): boolean {
-  const e = err as { code?: string };
-  if (e?.code !== "23505") return false;
-  const text = errorText(err);
-  return names.some((name) => text.includes(name));
-}
-
 function isIpUniqueViolation(err: unknown): boolean {
-  return isUniqueViolation(err, [
+  return isPgUniqueViolation(err, [
     "registration_records_ip_unique",
     "registration_records.ip",
   ]);
 }
 
 function isUsernameUniqueViolation(err: unknown): boolean {
-  return isUniqueViolation(err, ["users_username_unique", "users.username"]);
+  return isPgUniqueViolation(err, ["users_username_unique", "users.username"]);
 }
 
 function isInviteCodeUniqueViolation(err: unknown): boolean {
-  return isUniqueViolation(err, ["users_invite_code_unique", "users.invite_code"]);
+  return isPgUniqueViolation(err, ["users_invite_code_unique", "users.invite_code"]);
 }
 
 type RegistrationResult = {
