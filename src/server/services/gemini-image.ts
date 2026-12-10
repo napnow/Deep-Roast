@@ -1,6 +1,6 @@
 import {
-  GEMINI_IMAGE_UPSTREAM_MODEL,
   geminiImageSize,
+  geminiUpstreamModel,
 } from "@/lib/image-model-capabilities";
 import { ApiError } from "@/server/http";
 
@@ -21,8 +21,8 @@ export function geminiImageRoot(baseUrl: string): string {
 }
 
 /** Flow2API 只有流式接口能跑完长任务，非流式会被预览隧道提前掐断。 */
-export function geminiGenerateUrl(baseUrl: string): string {
-  return `${geminiImageRoot(baseUrl)}/v1beta/models/${GEMINI_IMAGE_UPSTREAM_MODEL}:streamGenerateContent?alt=sse`;
+export function geminiGenerateUrl(baseUrl: string, model: string): string {
+  return `${geminiImageRoot(baseUrl)}/v1beta/models/${geminiUpstreamModel(model)}:streamGenerateContent?alt=sse`;
 }
 
 export function buildGeminiImagePayload(opts: {

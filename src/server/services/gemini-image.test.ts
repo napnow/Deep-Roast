@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GEMINI_ASPECT_RATIOS,
   GEMINI_IMAGE_MODEL_1K,
   GEMINI_IMAGE_MODEL_2K,
+  NANO_BANANA_3_MODEL_1K,
+  NANO_BANANA_3_MODEL_2K,
 } from "../../lib/image-model-capabilities";
 import {
   buildGeminiImagePayload,
@@ -22,9 +25,18 @@ test("gemini url drops the openai style /v1 prefix", () => {
     "https://gateway.example",
   );
   assert.equal(
-    geminiGenerateUrl("https://gateway.example/v1"),
+    geminiGenerateUrl("https://gateway.example/v1", GEMINI_IMAGE_MODEL_1K),
     "https://gateway.example/v1beta/models/gemini-3.1-flash-image:streamGenerateContent?alt=sse",
   );
+});
+
+test("nano banana 3 generation urls use the nano banana upstream alias", () => {
+  for (const model of [NANO_BANANA_3_MODEL_1K, NANO_BANANA_3_MODEL_2K]) {
+    assert.equal(
+      geminiGenerateUrl("https://gateway.example/v1beta/", model),
+      "https://gateway.example/v1beta/models/gemini-nano-banana-3:streamGenerateContent?alt=sse",
+    );
+  }
 });
 
 test("1k payload omits imageSize while 2k requests it", () => {
@@ -52,6 +64,35 @@ test("1k payload omits imageSize while 2k requests it", () => {
     aspectRatio: "1:1",
     imageSize: "2K",
   });
+});
+
+test("nano banana 3 1k omits imageSize and 2k requests it for all five ratios", () => {
+  for (const aspectRatio of GEMINI_ASPECT_RATIOS) {
+    const one = buildGeminiImagePayload({
+      prompt: "a red apple",
+      aspectRatio,
+      model: NANO_BANANA_3_MODEL_1K,
+    }) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+      generationConfig: {
+        responseModalities: string[];
+        imageConfig: { aspectRatio: string; imageSize?: string };
+      };
+    };
+    assert.deepEqual(one.contents, [{ parts: [{ text: "a red apple" }] }]);
+    assert.deepEqual(one.generationConfig.responseModalities, ["IMAGE"]);
+    assert.deepEqual(one.generationConfig.imageConfig, { aspectRatio });
+
+    const two = buildGeminiImagePayload({
+      prompt: "a red apple",
+      aspectRatio,
+      model: NANO_BANANA_3_MODEL_2K,
+    }) as { generationConfig: { imageConfig: Record<string, string> } };
+    assert.deepEqual(two.generationConfig.imageConfig, {
+      aspectRatio,
+      imageSize: "2K",
+    });
+  }
 });
 
 test("inline image extraction understands camelCase and snake_case", () => {

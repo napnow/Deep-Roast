@@ -44,7 +44,7 @@ export const GROK_ASPECT_RATIOS = [
 
 /**
  * Gemini 生图（经 Flow2API 代理）：上游只有比例式接口，分辨率由 imageSize 控制。
- * 两个本地模型 ID 共用同一个上游别名，仅 1K / 2K 不同。
+ * Nano Banana 2.1 的两个本地模型 ID 共用同一个上游别名，仅 1K / 2K 不同。
  */
 export const GEMINI_IMAGE_UPSTREAM_MODEL = "gemini-3.1-flash-image";
 export const GEMINI_IMAGE_MODEL_1K = "gemini-3.1-flash-image-1k";
@@ -68,8 +68,41 @@ export const GEMINI_IMAGE_2K_SIZE_OPTIONS: ImageSizeOption[] = [
   { value: "1792x2400", label: "3:4 (1792×2400)" },
 ];
 
+/**
+ * Nano Banana 3：与 Nano Banana 2.1 共用同一套 Gemini 原生流式接口，
+ * 但上游别名与实测输出尺寸都不同，必须单独维护。
+ */
+export const NANO_BANANA_3_UPSTREAM_MODEL = "gemini-nano-banana-3";
+export const NANO_BANANA_3_MODEL_1K = "gemini-nano-banana-3-1k";
+export const NANO_BANANA_3_MODEL_2K = "gemini-nano-banana-3-2k";
+
+/** Nano Banana 3 1K 实测输出尺寸（与 2.1 不同，不能复用 2.1 的尺寸表）。 */
+export const NANO_BANANA_3_1K_SIZE_OPTIONS: ImageSizeOption[] = [
+  { value: "1024x1024", label: "1:1 (1024×1024)" },
+  { value: "1344x756", label: "16:9 (1344×756)" },
+  { value: "756x1344", label: "9:16 (756×1344)" },
+  { value: "1152x864", label: "4:3 (1152×864)" },
+  { value: "864x1152", label: "3:4 (864×1152)" },
+];
+
+/** Nano Banana 3 2K 实测输出尺寸。 */
+export const NANO_BANANA_3_2K_SIZE_OPTIONS: ImageSizeOption[] = [
+  { value: "2048x2048", label: "1:1 (2048×2048)" },
+  { value: "2688x1512", label: "16:9 (2688×1512)" },
+  { value: "1512x2688", label: "9:16 (1512×2688)" },
+  { value: "2304x1728", label: "4:3 (2304×1728)" },
+  { value: "1728x2304", label: "3:4 (1728×2304)" },
+];
+
 /** Flow2API 接受的 aspectRatio 取值。 */
 export const GEMINI_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
+
+const GEMINI_2_1_MODEL_IDS = new Set([GEMINI_IMAGE_MODEL_1K, GEMINI_IMAGE_MODEL_2K]);
+const NANO_BANANA_3_MODEL_IDS = new Set([
+  NANO_BANANA_3_MODEL_1K,
+  NANO_BANANA_3_MODEL_2K,
+]);
+const GEMINI_2K_MODEL_IDS = new Set([GEMINI_IMAGE_MODEL_2K, NANO_BANANA_3_MODEL_2K]);
 
 const GPT_IMAGE_MODEL_PATTERN = /^gpt-image-2(?:$|\.\d+(?:-|$))/i;
 
@@ -83,15 +116,28 @@ export function isGrokImageModel(model: string): boolean {
   return model.trim().toLowerCase().startsWith("grok-");
 }
 
-/** Gemini 生图模型（本地 1K / 2K 两条）。 */
+/** Gemini 生图模型（Nano Banana 2.1 / 3 的本地 1K、2K 档）。 */
 export function isGeminiImageModel(model: string): boolean {
   const id = model.trim().toLowerCase();
-  return id === GEMINI_IMAGE_MODEL_1K || id === GEMINI_IMAGE_MODEL_2K;
+  return GEMINI_2_1_MODEL_IDS.has(id) || NANO_BANANA_3_MODEL_IDS.has(id);
+}
+
+/** 是否为 Nano Banana 3 的本地模型 ID。 */
+export function isNanoBanana3ImageModel(model: string): boolean {
+  return NANO_BANANA_3_MODEL_IDS.has(model.trim().toLowerCase());
 }
 
 /** 本地模型 ID 对应的上游分辨率档位。 */
 export function geminiImageSize(model: string): "1K" | "2K" {
-  return model.trim().toLowerCase() === GEMINI_IMAGE_MODEL_2K ? "2K" : "1K";
+  return GEMINI_2K_MODEL_IDS.has(model.trim().toLowerCase()) ? "2K" : "1K";
+}
+
+/** 本地模型 ID 对应的 Flow2API 上游别名。 */
+export function geminiUpstreamModel(model: string): string {
+  const id = model.trim().toLowerCase();
+  if (NANO_BANANA_3_MODEL_IDS.has(id)) return NANO_BANANA_3_UPSTREAM_MODEL;
+  if (GEMINI_2_1_MODEL_IDS.has(id)) return GEMINI_IMAGE_UPSTREAM_MODEL;
+  throw new Error(`未知的 Gemini 生图模型: ${model}`);
 }
 
 /**
@@ -139,9 +185,13 @@ export function getImageSizeOptions(model: string): ImageSizeOption[] {
     return SEEDREAM_IMAGE_SIZE_OPTIONS;
   }
   if (isGeminiImageModel(model)) {
-    return geminiImageSize(model) === "2K"
-      ? GEMINI_IMAGE_2K_SIZE_OPTIONS
-      : GEMINI_IMAGE_1K_SIZE_OPTIONS;
+    const twoK = geminiImageSize(model) === "2K";
+    if (isNanoBanana3ImageModel(model)) {
+      return twoK
+        ? NANO_BANANA_3_2K_SIZE_OPTIONS
+        : NANO_BANANA_3_1K_SIZE_OPTIONS;
+    }
+    return twoK ? GEMINI_IMAGE_2K_SIZE_OPTIONS : GEMINI_IMAGE_1K_SIZE_OPTIONS;
   }
   if (isGrokImageModel(model)) {
     return GROK_IMAGE_SIZE_OPTIONS;
