@@ -710,7 +710,7 @@ async function generateImageImpl(opts: {
     try {
       const gemini = isGeminiImageModel(model);
       const requestUrl = gemini
-        ? geminiGenerateUrl(baseUrl)
+        ? geminiGenerateUrl(baseUrl, model)
         : `${baseUrl}/images/generations`;
       const requestHeaders: Record<string, string> = gemini
         ? {
