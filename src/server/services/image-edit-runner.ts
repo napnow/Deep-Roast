@@ -28,6 +28,7 @@ export interface ImageEditTaskRun<T> {
   refundPending?: true;
   queueFull?: true;
   contentPolicyRejected?: true;
+  cancelled?: true;
 }
 
 export function largeOrUnknownReferences(inputs: string[]): boolean {
@@ -48,6 +49,7 @@ export async function executeImageEditTasks<T>(
   let pendingRefundMessage: string | null = null;
   let policyMessage: string | null = null;
   let busyCount = 0;
+  let cancelledCount = 0;
 
   const jobs = tasks.flatMap((task, taskIndex) =>
     Array.from({ length: normalizedCount }, (_, variantIndex) => ({ task, taskIndex, variantIndex })));
@@ -68,13 +70,17 @@ export async function executeImageEditTasks<T>(
   await Promise.all(Array.from({ length: Math.min(parallelism, jobs.length) }, () => worker()));
   for (let index = 0; index < jobs.length; index++) {
     const job = jobs[index]!;
-    const outcome = outcomes[index] ?? { ok: false, error: new Error("图片生成已取消") };
+    const outcome = outcomes[index] ?? {
+      ok: false,
+      error: new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED"),
+    };
     if (outcome.ok) images.push({ result: outcome.result as T, taskIndex: job.taskIndex, targetIndex: job.task.targetIndex });
     else {
       failed += 1;
       if (isImageQueueFull(outcome.error)) busyCount++;
       if (isImageRefundPending(outcome.error)) pendingRefundMessage = publicImageEditError(outcome.error);
       if (outcome.error instanceof ApiError && outcome.error.code === "IMAGE_CONTENT_POLICY") policyMessage ??= outcome.error.message;
+      if (outcome.error instanceof ApiError && outcome.error.code === "IMAGE_GENERATION_CANCELLED") cancelledCount++;
       lastError = pendingRefundMessage ?? policyMessage ?? publicImageEditError(outcome.error);
     }
   }
@@ -88,5 +94,6 @@ export async function executeImageEditTasks<T>(
     ...(pendingRefundMessage ? { refundPending: true as const } : {}),
     ...(busyCount > 0 && busyCount === jobs.length ? { queueFull: true as const } : {}),
     ...(policyMessage ? { contentPolicyRejected: true as const } : {}),
+    ...(cancelledCount > 0 && images.length === 0 && !pendingRefundMessage ? { cancelled: true as const } : {}),
   };
 }

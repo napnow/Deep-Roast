@@ -69,10 +69,29 @@ describe("image edit task normalization", () => {
             referenceImages: ["ref"],
             prompt: "修改",
           },
-          "not-gpt-image",
+          "grok-imagine-image",
         ),
-      /GPT Image 2/,
+      /参考图模式/,
     );
+
+    for (const geminiModel of [
+      "gemini-nano-banana-3-1k",
+      "gemini-nano-banana-3-2k",
+      "gemini-3.1-flash-image-1k",
+      "gemini-3.1-flash-image-2k",
+    ]) {
+      const tasks = normalizeImageEditRequest(
+        {
+          mode: "reference",
+          targetImage: "target",
+          referenceImages: ["ref-1", "ref-2"],
+          prompt: "参考融合",
+        },
+        geminiModel,
+      );
+      assert.equal(tasks.length, 1);
+      assert.equal(tasks[0]?.mode, "reference");
+    }
   });
 
   it("charges per task rather than per reference image", () => {

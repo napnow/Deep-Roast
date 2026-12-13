@@ -174,4 +174,23 @@ describe("image edit task runner", () => {
     ]);
     assert.equal(result.lastError, "图生图失败，请稍后重试");
   });
+
+  it("marks zero-success cancelled runs with cancelled=true and 499 error", async () => {
+    const tasks: ImageEditTask[] = [
+      { mode: "per-image", targetImage: "a", prompt: "edit", targetIndex: 0 },
+    ];
+    const controller = new AbortController();
+    const result = await executeImageEditTasks(
+      tasks,
+      2,
+      async () => {
+        controller.abort();
+        throw new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED");
+      },
+      controller.signal,
+    );
+    assert.equal(result.succeeded, 0);
+    assert.equal(result.cancelled, true);
+    assert.equal(result.lastError, "图片生成已取消");
+  });
 });

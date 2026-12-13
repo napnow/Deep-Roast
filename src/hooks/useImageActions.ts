@@ -8,7 +8,6 @@ import { useToast } from "@/components/Toast";
 import { useDeepRoastStore } from "@/lib/store";
 import { ApiError, apiJson, jsonBody } from "@/lib/client-api";
 import { createClientSessionLifecycle } from "@/lib/client-session-lifecycle";
-import { isGeminiImageModel } from "@/lib/image-model-capabilities";
 import {
   classifyImageTaskError,
   shouldReuseIdempotencyKey,
@@ -17,41 +16,12 @@ import {
 import type { ImageEditRequest } from "@/lib/image-edit-contract";
 import type { ImageRecord } from "@/types";
 
-/** 发送前校验所选模型仍在管理员启用列表，防止管理员删除后发旧模型 → 400；图生图自动避开仅支持文生图的 Gemini 模型 */
-function resolveRequestModel(
-  mode: "text" | "edit" = "text",
-  explicitModel?: string,
-): string {
+/** 发送前校验所选模型仍在管理员启用列表，防止管理员删除后发旧模型 → 400 */
+function resolveRequestModel(explicitModel?: string): string {
   const { config, selectedImageModel } = useDeepRoastStore.getState();
   const enabled = config.enabledImageModels;
-  const compatible = (id: string) => mode !== "edit" || !isGeminiImageModel(id);
 
   if (enabled !== undefined) {
-    if (
-      explicitModel &&
-      enabled.includes(explicitModel) &&
-      compatible(explicitModel)
-    ) {
-      return explicitModel;
-    }
-    if (
-      selectedImageModel &&
-      enabled.includes(selectedImageModel) &&
-      compatible(selectedImageModel)
-    ) {
-      return selectedImageModel;
-    }
-    if (
-      config.imageModel &&
-      enabled.includes(config.imageModel) &&
-      compatible(config.imageModel)
-    ) {
-      return config.imageModel;
-    }
-    if (mode === "edit") {
-      const fallbackEdit = enabled.find((id) => !isGeminiImageModel(id));
-      if (fallbackEdit) return fallbackEdit;
-    }
     if (explicitModel && enabled.includes(explicitModel)) {
       return explicitModel;
     }
@@ -61,18 +31,10 @@ function resolveRequestModel(
     if (config.imageModel && enabled.includes(config.imageModel)) {
       return config.imageModel;
     }
+    if (enabled[0]) return enabled[0];
     throw new ApiError("管理员暂未启用图片模型", 503, "MODEL_UNAVAILABLE");
   }
-  if (explicitModel && compatible(explicitModel)) {
-    return explicitModel;
-  }
-  const preferred = explicitModel || selectedImageModel;
-  if (mode === "edit" && preferred && isGeminiImageModel(preferred)) {
-    if (config.imageModel && !isGeminiImageModel(config.imageModel)) {
-      return config.imageModel;
-    }
-  }
-  return preferred || config.imageModel;
+  return explicitModel || selectedImageModel || config.imageModel;
 }
 
 function prependUniqueImages(
@@ -165,7 +127,7 @@ export function useImageActions(loadCredits: () => Promise<void>) {
         keyUncertain: previousUncertain,
       });
       try {
-        const resolvedModel = resolveRequestModel("text", retryModel);
+        const resolvedModel = resolveRequestModel(retryModel);
         const data = await apiJson<{
           id: string;
           prompt: string;
@@ -318,7 +280,7 @@ export function useImageActions(loadCredits: () => Promise<void>) {
 
       try {
         try {
-          const resolvedModel = resolveRequestModel("text", retryOpts.model);
+          const resolvedModel = resolveRequestModel(retryOpts.model);
           let nextIndex = 0;
           async function worker() {
             while (nextIndex < count && !failure && batchGeneration.isCurrent()) {
@@ -473,7 +435,7 @@ export function useImageActions(loadCredits: () => Promise<void>) {
         keyUncertain: previousUncertain,
       });
       try {
-        const resolvedModel = resolveRequestModel("edit", request.model);
+        const resolvedModel = resolveRequestModel(request.model);
         const data = await apiJson<{
           images: {
             id: string;
@@ -586,7 +548,7 @@ export function useImageActions(loadCredits: () => Promise<void>) {
         editRequest: request,
       });
       try {
-        const resolvedModel = resolveRequestModel("edit", request.model);
+        const resolvedModel = resolveRequestModel(request.model);
         const data = await apiJson<{
           images: {
             id: string;

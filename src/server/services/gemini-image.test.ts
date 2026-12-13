@@ -12,6 +12,7 @@ import {
   extractGeminiInlineImage,
   geminiGenerateUrl,
   geminiImageRoot,
+  geminiPolicyError,
   readGeminiSseImage,
 } from "./gemini-image";
 
@@ -171,4 +172,137 @@ test("sse reader surfaces safety block and fails when upstream returns no image"
     },
   });
   await assert.rejects(readGeminiSseImage(emptyStream), /上游未返回图片/);
+});
+
+test("buildGeminiImagePayload attaches inlineData parts in order and anchors multi-reference roles", () => {
+  const single = buildGeminiImagePayload({
+    prompt: "把背景改成海边日落",
+    aspectRatio: "16:9",
+    model: NANO_BANANA_3_MODEL_2K,
+    referenceImages: ["data:image/jpeg;base64,QUFB"],
+  }) as {
+    contents: Array<{
+      parts: Array<{
+        text?: string;
+        inlineData?: { mimeType: string; data: string };
+      }>;
+    }>;
+    generationConfig: {
+      imageConfig: { aspectRatio: string; imageSize?: string };
+    };
+  };
+  assert.deepEqual(single.contents, [
+    {
+      parts: [
+        { inlineData: { mimeType: "image/jpeg", data: "QUFB" } },
+        { text: "把背景改成海边日落" },
+      ],
+    },
+  ]);
+  assert.deepEqual(single.generationConfig.imageConfig, {
+    aspectRatio: "16:9",
+    imageSize: "2K",
+  });
+
+  const multiRef = buildGeminiImagePayload({
+    prompt: "换成参考图里的外套",
+    aspectRatio: "3:4",
+    model: NANO_BANANA_3_MODEL_1K,
+    referenceImages: [
+      "data:image/jpeg;base64,VEFSR0VU",
+      "data:image/png;base64,UkVGMT==",
+    ],
+    anchorTargetFirst: true,
+  }) as {
+    contents: Array<{
+      parts: Array<{
+        text?: string;
+        inlineData?: { mimeType: string; data: string };
+      }>;
+    }>;
+  };
+  assert.equal(multiRef.contents[0]?.parts.length, 3);
+  assert.deepEqual(multiRef.contents[0]?.parts[0], {
+    inlineData: { mimeType: "image/jpeg", data: "VEFSR0VU" },
+  });
+  assert.deepEqual(multiRef.contents[0]?.parts[1], {
+    inlineData: { mimeType: "image/png", data: "UkVGMT==" },
+  });
+  assert.match(multiRef.contents[0]?.parts[2]?.text ?? "", /第\s*1\s*张图/);
+  assert.match(multiRef.contents[0]?.parts[2]?.text ?? "", /换成参考图里的外套/);
+});
+
+test("sse reader maps Flow2API error chunks for safety filters and aborts on signal", async () => {
+  const flowSafetyStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        new TextEncoder().encode(
+          'data: {"candidates":[{"content":{"parts":[{"text":"上传 1 张参考图片...\\n"}]}}]}\n\n' +
+            'data: {"error":{"code":500,"message":"Flow frontend RPC rejected: rpc=ogiZ0b, error=PUBLIC_ERROR_PROMINENT_PEOPLE_FILTER_FAILED","status":"INTERNAL"}}\n\n',
+        ),
+      );
+      controller.close();
+    },
+  });
+  await assert.rejects(
+    readGeminiSseImage(flowSafetyStream, { mode: "edit" }),
+    (err: unknown) =>
+      err instanceof Error &&
+      "code" in err &&
+      (err as { code?: string }).code === "IMAGE_CONTENT_POLICY" &&
+      /提示词或参考图/.test(err.message),
+  );
+
+  const controller = new AbortController();
+  controller.abort();
+  const neverClosingStream = new ReadableStream<Uint8Array>({
+    start() {},
+  });
+  await assert.rejects(
+    readGeminiSseImage(neverClosingStream, { signal: controller.signal }),
+    /取消|abort/i,
+  );
+
+  // Mid-stream abort when underlying reader rejects with AbortError
+  const midController = new AbortController();
+  const midAbortStream = new ReadableStream<Uint8Array>({
+    pull() {
+      return new Promise((_, reject) => {
+        midController.signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    },
+  });
+  const pendingMid = readGeminiSseImage(midAbortStream, {
+    mode: "edit",
+    signal: midController.signal,
+  });
+  midController.abort();
+  await assert.rejects(
+    pendingMid,
+    (err: unknown) =>
+      err instanceof Error &&
+      "code" in err &&
+      (err as { code?: string; status?: number }).code ===
+        "IMAGE_GENERATION_CANCELLED" &&
+      (err as { status?: number }).status === 499,
+  );
+
+  // Non-200 HTTP Gemini/Flow2API safety JSON payload helper
+  const celebrityPolicy = geminiPolicyError(
+    {
+      error: {
+        code: 400,
+        status: "INVALID_ARGUMENT",
+        message: "Flow frontend RPC rejected: error=PUBLIC_ERROR_CELEBRITY_FILTER_FAILED",
+      },
+    },
+    "edit",
+  );
+  assert.equal(celebrityPolicy?.status, 400);
+  assert.equal(celebrityPolicy?.code, "IMAGE_CONTENT_POLICY");
+  assert.match(celebrityPolicy?.message ?? "", /提示词或参考图/);
 });

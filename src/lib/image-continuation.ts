@@ -6,6 +6,7 @@ export function createImageContinuationDraft(image: ImageRecord): ImageToImageDr
   return {
     prompt: "",
     sourcePrompt: image.prompt,
+    sourceModel: image.model,
     size: image.size,
     count: 1,
     styleId: "",

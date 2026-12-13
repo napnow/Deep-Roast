@@ -2,6 +2,7 @@
 
 import ImageRatioPicker from "./ImageRatioPicker";
 import { normalizeImageSizeSelection, imageSizeLabel } from "@/lib/custom-image-ratio";
+import { mapImageSizeToModelOption } from "@/lib/image-model-capabilities";
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -239,7 +240,11 @@ export default function Img2ImgPanel({
     polishUndo?.ownerIndex === targetIndex &&
     polishUndo?.polished === currentPrompt;
   const effectiveEditSize = sizeOptions?.length
-    ? normalizeImageSizeSelection(editSize, imageModel || "", sizeOptions)
+    ? normalizeImageSizeSelection(
+        mapImageSizeToModelOption(editSize, imageModel || ""),
+        imageModel || "",
+        sizeOptions,
+      )
     : editSize;
   const currentSizeLabel =
     sizeOptions?.find((option) => option.value === effectiveEditSize)?.label || imageSizeLabel(effectiveEditSize);
@@ -976,7 +981,10 @@ export default function Img2ImgPanel({
                       aria-label={label}
                       aria-pressed={selected}
                       disabled={processing || generating || disabled}
-                      onClick={() => onImageModelChange(id)}
+                      onClick={() => {
+                        setEditSize((prev) => mapImageSizeToModelOption(prev, id));
+                        onImageModelChange(id);
+                      }}
                     >
                       <span className="creation-model-option__text">
                         <strong>{label}</strong>

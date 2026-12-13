@@ -60,6 +60,9 @@ export const POST = handleRoute(async (req) => {
       queueSignal: req.signal,
     });
     if (result.succeeded === 0) {
+      if (result.cancelled && !result.refundPending) {
+        throw new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED");
+      }
       throw new ApiError(
         result.lastError || "图生图失败",
         result.refundPending || result.queueFull ? 503 : result.contentPolicyRejected ? 400 : 500,
@@ -69,7 +72,10 @@ export const POST = handleRoute(async (req) => {
     await completeRequest(claim.id, claim.leaseToken, 200, result);
     return jsonOk(result);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "IMAGE_QUEUE_FULL") {
+    if (
+      error instanceof ApiError &&
+      (error.code === "IMAGE_QUEUE_FULL" || error.code === "IMAGE_GENERATION_CANCELLED")
+    ) {
       await releaseRequestClaim(claim.id, claim.leaseToken).catch(
         (releaseError) =>
           console.error("Failed to release image edit claim", releaseError),

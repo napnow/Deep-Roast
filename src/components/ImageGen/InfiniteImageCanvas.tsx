@@ -7,7 +7,7 @@ import type { CanvasLayout, CanvasNodeLayout } from "@/lib/canvas-layout";
 import { clearLocalCanvasDraft, loadLocalCanvasDraft, sameCanvasContent, saveLocalCanvasDraft } from "@/lib/canvas-draft";
 import type { ImageRecord } from "@/types";
 import { canvasEdges, dedupeCanvasEdges, findConnectedPlaceholderIds, findLegacyAutoAddedCanvasIds, mergeCanvasItems, placeCanvasAdditions, replacePlaceholderConnections } from "./canvas-items";
-import { isGeminiImageModel, mapImageSizeToModelOption } from "@/lib/image-model-capabilities";
+import { mapImageSizeToModelOption } from "@/lib/image-model-capabilities";
 import { getCanvasNodeSize } from "./canvas-geometry";
 import CanvasPromptPanel, { type CanvasPromptPanelSettings } from "./CanvasPromptPanel";
 import type { CanvasPromptReference } from "./canvas-prompt";
@@ -709,14 +709,15 @@ export default function InfiniteImageCanvas({ accountId, images, onSelect, onPre
       }
       const image = recordsMap.get(position.id) ?? (isEmptyCanvasNode(position) ? emptyImageRecord(position.id) : undefined);
       const isEmptyNode = isEmptyCanvasNode(position);
-      const nonGeminiModels = imageModels.filter(id => !isGeminiImageModel(id));
-      const nodeImageModels = isEmptyNode || nonGeminiModels.length === 0 ? imageModels : nonGeminiModels;
-      const fallbackEditModel = !isEmptyNode && isGeminiImageModel(defaultImageModel)
-        ? (nodeImageModels[0] ?? defaultImageModel)
-        : defaultImageModel;
-      const initialNodeModel = !isEmptyNode && image?.model && isGeminiImageModel(image.model)
-        ? fallbackEditModel
-        : (image?.model || fallbackEditModel);
+      const nodeImageModels = imageModels;
+      const fallbackEditModel =
+        defaultImageModel && nodeImageModels.includes(defaultImageModel)
+          ? defaultImageModel
+          : (nodeImageModels[0] ?? defaultImageModel);
+      const initialNodeModel =
+        image?.model && (nodeImageModels.length === 0 || nodeImageModels.includes(image.model))
+          ? image.model
+          : fallbackEditModel;
       const initialNodeSize = image?.size
         ? (!isEmptyNode && initialNodeModel !== image.model
             ? mapImageSizeToModelOption(image.size, initialNodeModel)

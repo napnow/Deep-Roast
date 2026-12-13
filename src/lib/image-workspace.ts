@@ -20,6 +20,7 @@ export interface TextToImagePolishUndo {
 export interface ImageToImageDraft {
   prompt: string;
   sourcePrompt?: string;
+  sourceModel?: string;
   size: string;
   count: number;
   styleId: string;

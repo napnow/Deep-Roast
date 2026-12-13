@@ -55,6 +55,43 @@ describe("image input safety", () => {
     assert.deepEqual(normalized, [input, input, input, input, input]);
   });
 
+  it("accepts 2K Nano Banana 3 / Gemini reference dimensions up to 4096px edge", async () => {
+    const { default: sharp } = await import("sharp");
+    const twoKJpeg = await sharp({
+      create: {
+        width: 2688,
+        height: 1512,
+        channels: 3,
+        background: { r: 240, g: 235, b: 225 },
+      },
+    })
+      .jpeg({ quality: 60 })
+      .toBuffer();
+    const dataUrl = `data:image/jpeg;base64,${twoKJpeg.toString("base64")}`;
+    const normalized = await normalizeReferenceImages([dataUrl]);
+    assert.equal(normalized.length, 1);
+    assert.ok(normalized[0]?.startsWith("data:image/jpeg;base64,"));
+
+    const over4kJpeg = await sharp({
+      create: {
+        width: 4200,
+        height: 1000,
+        channels: 3,
+        background: { r: 240, g: 235, b: 225 },
+      },
+    })
+      .jpeg({ quality: 50 })
+      .toBuffer();
+    await assert.rejects(
+      () =>
+        normalizeReferenceImages([
+          `data:image/jpeg;base64,${over4kJpeg.toString("base64")}`,
+        ]),
+      (error: unknown) =>
+        error instanceof ApiError && error.code === "INVALID_IMAGE",
+    );
+  });
+
   it("rejects non-image, malformed, and oversized Data URLs", async () => {
     for (const value of [
       "data:text/plain;base64,SGVsbG8=",

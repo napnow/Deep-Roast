@@ -5,7 +5,7 @@ import type {
   ImageEditTask,
 } from "@/lib/image-edit-contract";
 
-import { isGptImageModel } from "@/lib/image-model-capabilities";
+import { isGeminiImageModel, isGptImageModel } from "@/lib/image-model-capabilities";
 
 export const MAX_IMAGE_EDIT_INPUTS = 5;
 export const DEFAULT_IMAGE_EDIT_PROMPT = "生成这张图的变体";
@@ -26,7 +26,7 @@ export function publicImageEditError(error: unknown): string {
 }
 
 export function supportsReferenceImageEdit(model: string): boolean {
-  return isGptImageModel(model);
+  return isGptImageModel(model) || isGeminiImageModel(model);
 }
 
 function cleanImage(value: unknown): string {
@@ -104,7 +104,7 @@ export function normalizeImageEditRequest(
       throw new ApiError("目标图不能作为参考图", 400);
     }
     if (!supportsReferenceImageEdit(model)) {
-      throw new ApiError("参考图模式目前仅支持 GPT Image 2，请切换模型", 400);
+      throw new ApiError("当前模型不支持多张参考图模式，请切换模型", 400);
     }
     tasks = [
       {

@@ -7,10 +7,7 @@ import CanvasPromptChipInput from "./CanvasPromptChipInput";
 import { getSizeOptions } from "./imageUtils";
 import { getImageModelLabel } from "./image-model-presentation";
 import { normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
-import {
-  isGeminiImageModel,
-  mapImageSizeToModelOption,
-} from "@/lib/image-model-capabilities";
+import { mapImageSizeToModelOption } from "@/lib/image-model-capabilities";
 
 export type CanvasPromptPanelSettings = {
   model: string;
@@ -39,9 +36,12 @@ function startingSettings(initialSettings: Partial<CanvasPromptPanelSettings> | 
     ? (availableModels.includes(requestedModel) ? requestedModel : availableModels[0]!)
     : requestedModel;
   const sizes = getSizeOptions(model);
+  const initialSize = initialSettings?.size
+    ? mapImageSizeToModelOption(initialSettings.size, model)
+    : sizes[0]?.value || "1024x1024";
   return {
     model,
-    size: normalizeImageSizeSelection(initialSettings?.size || sizes[0]?.value || "1024x1024", model, sizes),
+    size: normalizeImageSizeSelection(initialSize, model, sizes),
     quality: initialSettings?.quality || "auto",
     count: initialSettings?.count || 1,
   };
@@ -63,14 +63,8 @@ export default function CanvasPromptPanel({
   const [busy, setBusy] = useState(false);
   const [inputMode, setInputMode] = useState<"text" | "image">("text");
   const selected = useMemo(() => candidates.filter(candidate => prompt.includes(candidate.label)), [candidates, prompt]);
-  const hasImageReference = useMemo(() => selected.some(item => item.kind === "image"), [selected]);
   const tokens = useMemo(() => parsePromptReferences(prompt, candidates), [candidates, prompt]);
-  const availableModels = useMemo(() => {
-    const all = models.filter(Boolean);
-    if (!hasImageReference && inputMode !== "image") return all;
-    const editCapable = all.filter(id => !isGeminiImageModel(id));
-    return editCapable.length > 0 ? editCapable : all;
-  }, [hasImageReference, inputMode, models]);
+  const availableModels = useMemo(() => models.filter(Boolean), [models]);
   const modelOptions = useMemo(() => {
     const ids = availableModels.length ? availableModels : [settings.model];
     return ids.map(model => ({ value: model, label: getImageModelLabel(model) }));
@@ -162,7 +156,11 @@ export default function CanvasPromptPanel({
     <div className="canvas-prompt-panel__settings">
       <CanvasSelect label="模型" value={settings.model} ariaLabel="生成模型" options={modelOptions} onChange={value => setSettings(current => {
         const options = getSizeOptions(value);
-        return { ...current, model: value, size: normalizeImageSizeSelection(current.size, value, options) };
+        return {
+          ...current,
+          model: value,
+          size: normalizeImageSizeSelection(mapImageSizeToModelOption(current.size, value), value, options),
+        };
       })} />
       <CanvasSelect label="比例" value={settings.size} ariaLabel="图片比例" options={sizeOptions} onChange={value => setSettings(current => ({ ...current, size: value }))} />
       <CanvasSelect label="数量" value={String(settings.count)} ariaLabel="生成数量" options={[1, 2, 3, 4, 5].map(count => ({ value: String(count), label: `${count} 张` }))} onChange={value => setSettings(current => ({ ...current, count: Number(value) }))} />

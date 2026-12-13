@@ -367,31 +367,31 @@ test("network drop followed by 503 IMAGE_QUEUE_FULL mints a fresh Idempotency-Ke
   assert.deepEqual(plain(env.store.getState().imageHistory.map((item) => item.id)), ["queued-ok"]);
 });
 
-test("image edit automatically avoids text-only Gemini models when an edit-capable model is enabled", async (t) => {
+test("image edit preserves selected Gemini and Nano Banana 3 models for single and batch edits", async (t) => {
   const env = sessionFixture(); t.after(() => env.dispose());
   env.store.getState().setUserSession("A");
   env.store.getState().setConfig({
-    imageModel: "gemini-3.1-flash-image-1k",
-    enabledImageModels: ["gemini-3.1-flash-image-1k", "gpt-image-2"],
+    imageModel: "gpt-image-2",
+    enabledImageModels: ["gemini-nano-banana-3-2k", "gemini-3.1-flash-image-1k", "gpt-image-2"],
   });
-  env.store.getState().setSelectedImageModel("gemini-3.1-flash-image-1k");
+  env.store.getState().setSelectedImageModel("gemini-nano-banana-3-2k");
   const images = env.mountImages(async () => {});
 
   const textPending = images.value.handleGenerateImage("text prompt", size);
   const textBody = JSON.parse(String(env.requests[0].init?.body ?? "{}"));
-  assert.equal(textBody.model, "gemini-3.1-flash-image-1k");
+  assert.equal(textBody.model, "gemini-nano-banana-3-2k");
   respond(env.requests[0], image("text-ok"));
   await textPending; await env.flush();
 
   const editPending = images.value.handleEditImage(edit("edit prompt"), size);
   const editBody = JSON.parse(String(env.requests[1].init?.body ?? "{}"));
-  assert.equal(editBody.model, "gpt-image-2");
+  assert.equal(editBody.model, "gemini-nano-banana-3-2k");
   respond(env.requests[1], { images: [image("edit-ok")] });
   await editPending; await env.flush();
 
   const batchPending = images.value.handleEditImageBatch(edit("batch edit prompt"), size, 2);
   const batchBody = JSON.parse(String(env.requests[2].init?.body ?? "{}"));
-  assert.equal(batchBody.model, "gpt-image-2");
+  assert.equal(batchBody.model, "gemini-nano-banana-3-2k");
   respond(env.requests[2], { images: [image("batch-ok")], total: 2, succeeded: 1, failed: 0 });
   await batchPending; await env.flush();
 });
