@@ -41,7 +41,28 @@ test("redesign studio keeps feature parity with the classic workspace", () => {
   assert.match(studio, /className="rd-bp-toggle"/);
   const groupRoute = readFileSync(
     "src/app/api/image-history/version-group/[groupId]/route.ts",
-    "utf8",
   );
-  assert.match(groupRoute, /privateNoStore\(/);
+  assert.match(groupRoute.toString(), /privateNoStore\(/);
+});
+
+test("studio, img2img panel, and infinite canvas allow Gemini and Nano Banana 3 image editing", () => {
+  const studio = readFileSync("src/components/Redesign/RedesignStudio.tsx", "utf8");
+  const img2img = readFileSync("src/components/ImageGen/Img2ImgPanel.tsx", "utf8");
+  const canvasPage = readFileSync("src/app/studio/canvas/page.tsx", "utf8");
+  const canvasPanel = readFileSync("src/components/ImageGen/CanvasPromptPanel.tsx", "utf8");
+  const infiniteCanvas = readFileSync("src/components/ImageGen/InfiniteImageCanvas.tsx", "utf8");
+
+  assert.doesNotMatch(studio, /nonGeminiModelIds/);
+  assert.match(studio, /sourceModel/);
+  assert.match(img2img, /mapImageSizeToModelOption/);
+  assert.doesNotMatch(canvasPage, /nonGemini/);
+  assert.match(canvasPage, /extraReferenceImages/);
+  assert.doesNotMatch(canvasPanel, /!isGeminiImageModel/);
+  assert.match(canvasPanel, /normalizeImageSizeSelection\(\s*mapImageSizeToModelOption\(current\.size, value\)/);
+  assert.doesNotMatch(infiniteCanvas, /nonGeminiModels/);
+
+  const editRoute = readFileSync("src/app/api/image-edit/route.ts", "utf8");
+  const editBatchRoute = readFileSync("src/app/api/image-edit/batch/route.ts", "utf8");
+  assert.match(editRoute, /IMAGE_GENERATION_CANCELLED/);
+  assert.match(editBatchRoute, /IMAGE_GENERATION_CANCELLED/);
 });

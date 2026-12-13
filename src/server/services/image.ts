@@ -40,6 +40,7 @@ import {
 import {
   buildGeminiImagePayload,
   geminiGenerateUrl,
+  geminiPolicyError,
   readGeminiSseImage,
 } from "./gemini-image";
 import { executeImageEditTasks, largeOrUnknownReferences } from "./image-edit-runner";
@@ -389,7 +390,10 @@ export async function normalizeReferenceImages(
     if (totalBytes > MAX_REFERENCE_TOTAL_BYTES) {
       throw new ApiError("参考图总大小过大", 400, "IMAGE_TOO_LARGE");
     }
-    const mime = await inspectImage(buffer, declaredMime);
+    const mime = await inspectImage(buffer, declaredMime, {
+      maxEdge: MAX_GEMINI_IMAGE_EDGE,
+      maxPixels: MAX_GEMINI_IMAGE_PIXELS,
+    });
     normalized.push(`data:${mime};base64,${buffer.toString("base64")}`);
   }
 
@@ -769,7 +773,9 @@ async function generateImageImpl(opts: {
       if (!res.ok) {
         if (res.status === 400 || res.status === 403 || res.status === 422) {
           const body = await perf.measure("upstream", () => readBoundedJsonResponse<unknown>(res, 64 * 1024)).catch(() => null);
-          const policyError = imagePolicyError(body, "generate");
+          const policyError =
+            (gemini ? geminiPolicyError(body, "generate") : null) ??
+            imagePolicyError(body, "generate");
           if (policyError) throw policyError;
         }
         if (res.status === 408 || res.status === 429 || res.status >= 500) {
@@ -784,7 +790,7 @@ async function generateImageImpl(opts: {
       let storedSize = size;
       if (gemini) {
         const inline = await perf.measure("upstream", () =>
-          readGeminiSseImage(res.body),
+          readGeminiSseImage(res.body, { mode: "generate", signal: opts.signal }),
         );
         buffer = decodeBase64(inline.data);
         await inspectImage(buffer, inline.mimeType, {
@@ -936,6 +942,8 @@ async function editImageOnceImpl(opts: {
   creditCostOverride?: number;
   source?: { sourceImageId: string; versionGroupId: string } | null;
   uploadVersionGroupId?: string;
+  /** 多图「参考修改」模式：第 1 张为目标底图，其余为参考素材图 */
+  anchorTargetFirst?: boolean;
 }, perf: ImagePerformance): Promise<EditImageResult> {
   const {
     userId,
@@ -945,6 +953,9 @@ async function editImageOnceImpl(opts: {
     modelOverride,
     size: requestedSize = "1024x1024",
   } = opts;
+  if (opts.queueSignal?.aborted) {
+    throw new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED");
+  }
   await assertImageGenerationAllowed(role);
   const images = Array.isArray(image)
     ? image.filter((s) => s?.trim())
@@ -969,13 +980,6 @@ async function editImageOnceImpl(opts: {
   perf.setModel(model);
 
   const size = assertImageSize(requestedSize, model);
-  if (isGeminiImageModel(model)) {
-    throw new ApiError(
-      "gemini-3.1-flash-image 目前只支持文生图，请切换模型后再编辑",
-      400,
-      "MODEL_UNSUPPORTED",
-    );
-  }
   const imageCreditCost =
     opts.creditCostOverride ?? (await getImageModelCreditCost(model));
   const chargeCredits = role !== "admin";
@@ -990,6 +994,7 @@ async function editImageOnceImpl(opts: {
 
   // gpt-image 系列：上游按请求尺寸原生出图，落盘前等比缩放到目标像素
   const needsResize = isGptImageModel(model);
+  const isGemini = isGeminiImageModel(model);
   // grok2api /v1/images/edits 要求 image 为 {url: dataURL} 对象（不接受裸字符串/URL），
   // 且当前 grok 代理不支持多参考图 → 多图时明确报错
   const isGrok = isGrokImageModel(model);
@@ -997,6 +1002,36 @@ async function editImageOnceImpl(opts: {
     throw new ApiError("当前模型仅支持单张参考图，请切换模型或减少参考图", 400);
   }
   const normalizedImages = await perf.measure("reference", () => normalizeReferenceImages(images, userId));
+  const editPayload = isGemini
+    ? buildGeminiImagePayload({
+        prompt,
+        aspectRatio: geminiAspectRatio(size),
+        model,
+        referenceImages: normalizedImages,
+        anchorTargetFirst: opts.anchorTargetFirst,
+      })
+    : isGrok
+      ? {
+          model,
+          prompt,
+          // 同步文生图：grok2api 只认 aspect_ratio，并要求内联返回图片
+          aspect_ratio: grokAspectRatio(size),
+          response_format: "b64_json",
+          n: 1,
+          image: { url: normalizedImages[0] },
+        }
+      : {
+          model,
+          prompt,
+          size,
+          n: 1,
+          quality: "high",
+          // chatgpt2api /v1/images/edits 支持 JSON 单图或多图引用。
+          image:
+            normalizedImages.length === 1
+              ? normalizedImages[0]
+              : normalizedImages,
+        };
   let reservation: CreditReservation | null = null;
   if (userId && chargeCredits) {
     reservation = await reserveCredits(
@@ -1006,57 +1041,47 @@ async function editImageOnceImpl(opts: {
       { requestId: opts.idempotencyKey },
     );
   }
-
-  const editPayload = isGrok
-    ? {
-        model,
-        prompt,
-        // 同步文生图：grok2api 只认 aspect_ratio，并要求内联返回图片
-        aspect_ratio: grokAspectRatio(size),
-        response_format: "b64_json",
-        n: 1,
-        image: { url: normalizedImages[0] },
-      }
-    : {
-        model,
-        prompt,
-        size,
-        n: 1,
-        quality: "high",
-        // chatgpt2api /v1/images/edits 支持 JSON 单图或多图引用。
-        image:
-          normalizedImages.length === 1
-            ? normalizedImages[0]
-            : normalizedImages,
-      };
   let lastEditError: unknown;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     perf.attempt();
     const writtenPaths: string[] = [];
     try {
+      const requestUrl = isGemini
+        ? geminiGenerateUrl(baseUrl, model)
+        : `${baseUrl}/images/edits`;
+      const requestHeaders: Record<string, string> = isGemini
+        ? {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+            "x-goog-api-key": apiKey,
+          }
+        : {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+            ...(opts.idempotencyKey
+              ? {
+                  "Idempotency-Key": providerIdempotencyKey(
+                    "image-edit",
+                    `${opts.idempotencyKey}:${opts.operationIndex ?? 0}`,
+                    attempt,
+                  ),
+                }
+              : {}),
+          };
       const res = await perf.measure("upstream", () => postJsonUpstream(
-        `${baseUrl}/images/edits`,
-        {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          ...(opts.idempotencyKey
-            ? {
-                "Idempotency-Key": providerIdempotencyKey(
-                  "image-edit",
-                  `${opts.idempotencyKey}:${opts.operationIndex ?? 0}`,
-                  attempt,
-                ),
-              }
-            : {}),
-        },
+        requestUrl,
+        requestHeaders,
         JSON.stringify(editPayload),
         enforcePublicHttps,
+        opts.queueSignal,
       ));
 
       if (!res.ok) {
         if (res.status === 400 || res.status === 403 || res.status === 422) {
           const body = await perf.measure("upstream", () => readBoundedJsonResponse<unknown>(res, 64 * 1024)).catch(() => null);
-          const policyError = imagePolicyError(body, "edit");
+          const policyError =
+            (isGemini ? geminiPolicyError(body, "edit") : null) ??
+            imagePolicyError(body, "edit");
           if (policyError) throw policyError;
         }
         if (res.status === 408 || res.status === 429 || res.status >= 500) {
@@ -1067,15 +1092,32 @@ async function editImageOnceImpl(opts: {
         throw new ApiError("上游图片服务请求失败", 502, "UPSTREAM_IMAGE_ERROR");
       }
 
-      const result = await perf.measure("upstream", () => readBoundedJsonResponse<{
-        data?: Array<{ b64_json?: string; url?: string }>;
-      }>(res));
-      const item = result.data?.[0];
+      let buffer: Buffer;
+      let storedSize = size;
+      if (isGemini) {
+        const inline = await perf.measure("upstream", () =>
+          readGeminiSseImage(res.body, {
+            mode: "edit",
+            signal: opts.queueSignal,
+          }),
+        );
+        buffer = decodeBase64(inline.data);
+        await inspectImage(buffer, inline.mimeType, {
+          maxEdge: MAX_GEMINI_IMAGE_EDGE,
+          maxPixels: MAX_GEMINI_IMAGE_PIXELS,
+        });
+        storedSize = (await readImageDimensions(buffer)) || size;
+      } else {
+        const result = await perf.measure("upstream", () => readBoundedJsonResponse<{
+          data?: Array<{ b64_json?: string; url?: string }>;
+        }>(res));
+        const item = result.data?.[0];
 
-      let buffer = await perf.measure("image_load", () => readUpstreamImage(item || {}, baseUrl));
+        buffer = await perf.measure("image_load", () => readUpstreamImage(item || {}, baseUrl, opts.queueSignal));
 
-      // 缩放到目标像素（fit cover 居中，无变形）；gpt-image 系列
-      buffer = await perf.measure("processing", () => preserveOrCropImage(buffer, size, needsResize));
+        // 缩放到目标像素（fit cover 居中，无变形）；gpt-image 系列
+        buffer = await perf.measure("processing", () => preserveOrCropImage(buffer, size, needsResize));
+      }
 
       const artifacts = await writeImageArtifacts(buffer, perf);
       writtenPaths.push(...artifacts.writtenPaths);
@@ -1101,7 +1143,7 @@ async function editImageOnceImpl(opts: {
               imageUrl: artifacts.imageUrl,
               storageKey: artifacts.storageKey,
               thumbStorageKey: artifacts.thumbStorageKey,
-              size,
+              size: storedSize,
               userId,
             })
             .returning({ id: imageGenerations.id });
@@ -1122,7 +1164,7 @@ async function editImageOnceImpl(opts: {
         storageKey: artifacts.storageKey,
         prompt,
         model,
-        size,
+        size: storedSize,
         sourceMode: "edit",
       };
     } catch (err) {
@@ -1132,7 +1174,9 @@ async function editImageOnceImpl(opts: {
         `Image edit error (attempt ${attempt}/${maxRetries}):`,
         err instanceof Error ? err.message : err,
       );
-      if (attempt < maxRetries && shouldRetryImageError(err)) {
+      if (opts.queueSignal?.aborted) {
+        break;
+      } else if (attempt < maxRetries && shouldRetryImageError(err)) {
         await new Promise((r) => setTimeout(r, 1000));
       } else {
         break;
@@ -1158,6 +1202,13 @@ async function editImageOnceImpl(opts: {
       503,
       "CREDIT_REFUND_PENDING",
     );
+  }
+  if (
+    opts.queueSignal?.aborted ||
+    (lastEditError instanceof ApiError &&
+      lastEditError.code === "IMAGE_GENERATION_CANCELLED")
+  ) {
+    throw new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED");
   }
   if (
     lastEditError instanceof ApiError &&
@@ -1235,13 +1286,6 @@ export async function runImageEditTasks(opts: {
   if (!(await isConfiguredModelEnabled(config || {}, "image", model))) {
     throw new ApiError("指定的模型不可用", 400);
   }
-  if (isGeminiImageModel(model)) {
-    throw new ApiError(
-      "gemini-3.1-flash-image 目前只支持文生图，请切换模型后再编辑",
-      400,
-      "MODEL_UNSUPPORTED",
-    );
-  }
 
   const tasks = normalizeImageEditRequest(request, model);
   const uploadVersionGroupIds = tasks.map(() => crypto.randomUUID());
@@ -1281,6 +1325,7 @@ export async function runImageEditTasks(opts: {
           task.mode === "reference"
             ? [sources[taskIndex]?.image ?? task.targetImage, ...task.referenceImages]
             : sources[taskIndex]?.image ?? task.targetImage,
+        anchorTargetFirst: task.mode === "reference",
         source: sources[taskIndex],
         uploadVersionGroupId: sources[taskIndex] ? undefined : uploadVersionGroupIds[taskIndex],
         prompt: task.prompt,
@@ -1307,6 +1352,7 @@ export async function runImageEditTasks(opts: {
     ...(execution.refundPending ? { refundPending: true as const } : {}),
     ...(execution.queueFull ? { queueFull: true as const } : {}),
     ...(execution.contentPolicyRejected ? { contentPolicyRejected: true as const } : {}),
+    ...(execution.cancelled ? { cancelled: true as const } : {}),
   };
 }
 
@@ -1526,13 +1572,6 @@ export async function editImageBatch(opts: {
     modelOverride || config?.imageModel || "gpt-image-2";
   if (!(await isConfiguredModelEnabled(config || {}, "image", model))) {
     throw new ApiError("指定的模型不可用", 400);
-  }
-  if (isGeminiImageModel(model)) {
-    throw new ApiError(
-      "gemini-3.1-flash-image 目前只支持文生图，请切换模型后再编辑",
-      400,
-      "MODEL_UNSUPPORTED",
-    );
   }
   const imageCreditCost = await getImageModelCreditCost(model);
   // 预校验总额度（不足直接拒绝，不扣款）：参考图张数 × 每张变体数

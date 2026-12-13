@@ -12,6 +12,7 @@ import * as imageEditUi from "./image-edit-ui";
 import * as draftUi from "./image-to-image-draft";
 import * as workbenchUi from "./creation-workbench-ui";
 import * as customRatio from "@/lib/custom-image-ratio";
+import * as imageModelCapabilities from "@/lib/image-model-capabilities";
 import * as editStyles from "./editStyles";
 import * as imageEditPolish from "@/lib/image-edit-polish";
 import * as promptPolish from "@/lib/prompt-polish";
@@ -245,6 +246,7 @@ export function createUploadHarness(initialProps: Partial<PanelProps> = {}) {
     },
     "@/lib/prompt-polish": promptPolish,
     "@/lib/image-edit-polish": imageEditPolish,
+    "@/lib/image-model-capabilities": imageModelCapabilities,
     "zustand/react/shallow": { useShallow: <T>(fn: T) => fn },
     "@/lib/store": {
       useDeepRoastStore: Object.assign(

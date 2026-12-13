@@ -13,10 +13,7 @@ import { settleCanvasVariantRequests, type CanvasGenerateContext } from "@/lib/c
 import type { CanvasPromptPanelSettings } from "@/components/ImageGen/CanvasPromptPanel";
 import { resolvePromptTextReferences, type CanvasPromptReference } from "@/components/ImageGen/canvas-prompt";
 import { createImageContinuationDraft } from "@/lib/image-continuation";
-import {
-  isGeminiImageModel,
-  mapImageSizeToModelOption,
-} from "@/lib/image-model-capabilities";
+import { mapImageSizeToModelOption } from "@/lib/image-model-capabilities";
 import {
   IMAGE_MODEL_PREFERENCE_STORAGE_KEY,
   resolveImageModelAfterConfigLoad,
@@ -35,13 +32,10 @@ function resolveCanvasEditModel(
   allModels: string[],
   fallbackDefault: string,
 ): string {
-  if (!isGeminiImageModel(requestedModel)) return requestedModel;
-  const nonGemini = allModels.find((id) => !isGeminiImageModel(id));
-  if (nonGemini) return nonGemini;
-  if (fallbackDefault && !isGeminiImageModel(fallbackDefault)) {
-    return fallbackDefault;
-  }
-  return requestedModel;
+  if (allModels.length === 0) return requestedModel || fallbackDefault;
+  if (requestedModel && allModels.includes(requestedModel)) return requestedModel;
+  if (fallbackDefault && allModels.includes(fallbackDefault)) return fallbackDefault;
+  return allModels[0] ?? requestedModel;
 }
 
 
@@ -171,34 +165,40 @@ export default function CanvasStudioPage() {
         const sourceReference = references.find(reference => reference.kind === "image" && reference.id !== nodeId);
         let results: ImageRecord[];
         if (sourceReference && (sourceReference.imageUrl || sourceReference.previewUrl)) {
+          const sourceUrl = sourceReference.imageUrl || sourceReference.previewUrl!;
+          const extraReferenceImages = references
+            .filter(reference => reference.kind === "image" && reference.id !== nodeId && reference.id !== sourceReference.id)
+            .map(reference => reference.imageUrl || reference.previewUrl)
+            .filter((value): value is string => Boolean(value));
           const editModel = resolveCanvasEditModel(settings.model, imageModels, defaultImageModel);
           const editSize = editModel !== settings.model
             ? mapImageSizeToModelOption(settings.size, editModel)
             : settings.size;
+          const payload = extraReferenceImages.length > 0
+            ? {
+                mode: "reference" as const,
+                targetImage: sourceUrl,
+                targetIndex: 0,
+                sourceImageId: sourceReference.id,
+                referenceImages: extraReferenceImages,
+                prompt: resolvedPrompt,
+                model: editModel,
+                size: editSize,
+                ...(settings.count > 1 ? { count: settings.count } : {}),
+              }
+            : {
+                mode: "per-image" as const,
+                items: [{ image: sourceUrl, prompt: resolvedPrompt, sourceImageId: sourceReference.id, targetIndex: 0 }],
+                prompt: resolvedPrompt,
+                model: editModel,
+                size: editSize,
+                ...(settings.count > 1 ? { count: settings.count } : {}),
+              };
           const response = await apiJson<{ images: ImageRecord[] }>(settings.count > 1 ? "/api/image-edit/batch" : "/api/image-edit", {
             method: "POST",
             headers: { "Idempotency-Key": crypto.randomUUID() },
             signal: context.signal,
-            ...encodeCanvasBody(settings.count > 1 ? {
-              mode: "reference",
-              targetImage: sourceReference.imageUrl || sourceReference.previewUrl,
-              targetIndex: 0,
-              sourceImageId: sourceReference.id,
-              referenceImages,
-              prompt: resolvedPrompt,
-              model: editModel,
-              size: editSize,
-              count: settings.count,
-            } : {
-              mode: "reference",
-              targetImage: sourceReference.imageUrl || sourceReference.previewUrl,
-              targetIndex: 0,
-              sourceImageId: sourceReference.id,
-              referenceImages,
-              prompt: resolvedPrompt,
-              model: editModel,
-              size: editSize,
-            }),
+            ...encodeCanvasBody(payload),
           });
           results = response.images ?? [];
         } else {
@@ -348,6 +348,9 @@ export default function CanvasStudioPage() {
         onContinueEditing={() => {
           if (previewImage?.imageUrl) {
             setImageToImageDraft(createImageContinuationDraft(previewImage));
+            if (previewImage.model && imageModels.includes(previewImage.model)) {
+              setSelectedImageModel(previewImage.model);
+            }
             setImageCreationMode("edit");
           }
           router.push("/");

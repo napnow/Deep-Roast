@@ -14,7 +14,6 @@ import { AppIcon } from "@/components/ui/icons";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
 import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
 import {
-  isGeminiImageModel,
   isGptImageModel,
   mapImageSizeToModelOption,
 } from "@/lib/image-model-capabilities";
@@ -414,6 +413,9 @@ export default function RedesignStudio({
   function continueEditing(image: ImageRecord) {
     if (!image.imageUrl) return;
     setImageToImageDraft(createImageContinuationDraft(image));
+    if (image.model && imageModels.some((item) => item.id === image.model)) {
+      setSelectedImageModel(image.model);
+    }
     setImageCreationMode("edit");
     setMobileComposerExpanded(true);
     setPreview(null);
@@ -917,14 +919,24 @@ function RedesignComposer({
 
   const sizeOptions = getSizeOptions(model);
   const size = normalizeImageSizeSelection(draft.size, model, sizeOptions);
-  const modelIds = imageModels.map((item) => item.id);
+  const modelIds = useMemo(() => imageModels.map((item) => item.id), [imageModels]);
   const activeModel = modelIds.includes(selectedImageModel) ? selectedImageModel : model;
-  const nonGeminiModelIds = modelIds.filter((id) => !isGeminiImageModel(id));
-  const editModelIds = nonGeminiModelIds;
+  const editModelIds = modelIds;
   const defaultEditFallback =
     config.imageModel && editModelIds.includes(config.imageModel)
       ? config.imageModel
       : editModelIds[0] ?? "";
+  useEffect(() => {
+    setEditSelectedModel("");
+  }, [selectedImageModel]);
+  useEffect(() => {
+    const sourceModel = imageToImageDraft?.sourceModel;
+    if (sourceModel && editModelIds.includes(sourceModel)) {
+      setEditSelectedModel(sourceModel);
+    } else {
+      setEditSelectedModel("");
+    }
+  }, [imageToImageDraft, editModelIds]);
   const editActiveModel = editSelectedModel && editModelIds.includes(editSelectedModel)
     ? editSelectedModel
     : editModelIds.includes(activeModel)
@@ -932,7 +944,10 @@ function RedesignComposer({
       : defaultEditFallback;
   const editSizeOptions = getSizeOptions(editActiveModel || "gpt-image-2");
   const editInitialSize = normalizeImageSizeSelection(
-    mapImageSizeToModelOption(draft.size, editActiveModel || "gpt-image-2"),
+    mapImageSizeToModelOption(
+      imageToImageDraft?.size || draft.size,
+      editActiveModel || "gpt-image-2",
+    ),
     editActiveModel || "gpt-image-2",
     editSizeOptions,
   );

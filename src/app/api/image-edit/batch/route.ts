@@ -68,13 +68,19 @@ export const POST = handleRoute(async (req) => {
       idempotencyKey: claim.id,
       queueSignal: req.signal,
     });
+    if (result.succeeded === 0 && result.cancelled && !result.refundPending) {
+      throw new ApiError("图片生成已取消", 499, "IMAGE_GENERATION_CANCELLED");
+    }
     if (result.succeeded === 0 && result.queueFull) {
       throw new ApiError(result.lastError || "生图任务较多，请稍后重试", 503, "IMAGE_QUEUE_FULL");
     }
     await completeRequest(claim.id, claim.leaseToken, 200, result);
     return jsonOk(result);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "IMAGE_QUEUE_FULL") {
+    if (
+      error instanceof ApiError &&
+      (error.code === "IMAGE_QUEUE_FULL" || error.code === "IMAGE_GENERATION_CANCELLED")
+    ) {
       await releaseRequestClaim(claim.id, claim.leaseToken).catch(
         (releaseError) =>
           console.error("Failed to release batch edit claim", releaseError),
