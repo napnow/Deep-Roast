@@ -163,12 +163,12 @@
 .rd-warn{margin:0;font-size:12px;color:var(--accent)}
 .rd-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;margin-top:11px;padding-top:9px;border-top:1px solid var(--border);min-width:0}
 .rd-popwrap{position:relative;flex:none}
-.rd-popwrap.is-model{flex:0 1 auto;min-width:0;max-width:206px}
+.rd-popwrap.is-model{flex:0 1 auto;min-width:0;max-width:184px}
 .rd-tok{height:30px;padding:0 9px;max-width:100%;min-width:0;border-radius:999px;border:1px solid transparent !important;background:transparent !important;display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;transition:background .18s,border-color .18s,color .18s}
 .rd-tok:hover,.rd-tok.is-open{background:var(--bg-elevated) !important;border-color:var(--border) !important}
 .rd-tok__lbl{flex:none;font-size:11px;color:var(--text-muted)}
 .rd-tok b{display:block;min-width:0;max-width:136px;font-weight:550;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis}
-.rd-popwrap.is-model .rd-tok b{max-width:142px}
+.rd-popwrap.is-model .rd-tok b{max-width:120px}
 .rd-tok__chev{flex:none;color:var(--text-muted);opacity:.72;transition:transform .18s}
 .rd-tok.is-open .rd-tok__chev{transform:rotate(180deg);opacity:1}
 .rd-tok.is-mode{padding:0 11px;background:var(--bg-elevated) !important;border-color:var(--border-strong) !important}
@@ -181,7 +181,7 @@
 .rd-polish span{font-family:var(--rd-mono);font-size:10.5px;color:var(--text-muted)}
 .rd-polish:hover:not(:disabled){background:var(--accent-surface);color:var(--accent)}
 .rd-polish:disabled{opacity:.42}
-.rd-go{flex:none;height:36px;padding:0 6px 0 18px;border-radius:999px;display:inline-flex;align-items:center;gap:10px;background:var(--text-primary) !important;color:var(--bg-surface) !important;font-size:13px;font-weight:650;letter-spacing:.02em;white-space:nowrap;box-shadow:0 8px 20px -8px rgba(22,20,18,.42),inset 0 1px 0 rgba(255,255,255,.12);transition:transform .15s,opacity .2s,background .2s}
+.rd-go{flex:none;height:36px;padding:0 6px 0 18px;border-radius:999px;border:1px solid transparent;display:inline-flex;align-items:center;gap:10px;background:var(--text-primary) !important;color:var(--bg-surface) !important;font-size:13px;font-weight:650;letter-spacing:.02em;white-space:nowrap;box-shadow:0 8px 20px -8px rgba(22,20,18,.42),inset 0 1px 0 rgba(255,255,255,.12);transition:transform .15s,opacity .2s,background .2s}
 .rd-go:not(:has(.rd-go__cost)){padding:0 18px;justify-content:center;gap:7px}
 .rd-go.is-stop{padding:0 16px 0 14px;justify-content:center;gap:7px}
 .rd-go__stop-icon{flex:none;width:8.5px;height:8.5px;border-radius:2px;background:currentColor;opacity:.92}

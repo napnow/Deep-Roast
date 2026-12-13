@@ -30,6 +30,7 @@ import {
   promptPolishError,
 } from "@/lib/prompt-polish";
 import { downloadImage, getSizeOptions, formatTime, thumbSrc } from "@/components/ImageGen/imageUtils";
+import { getImageModelLabel } from "@/components/ImageGen/image-model-presentation";
 import ImageGenStageIndicator from "@/components/ImageGen/ImageGenStageIndicator";
 import Img2ImgPanel from "@/components/ImageGen/Img2ImgPanel";
 import ReversePromptPanel from "@/components/ImageGen/ReversePromptPanel";
@@ -1382,11 +1383,11 @@ function RedesignComposer({
             {modeToken}
             <span className="rd-sep" aria-hidden="true" />
             <div className="rd-popwrap is-model">
-              {token("model", "模型", activeModel || "未配置")}
+              {token("model", "模型", activeModel ? getImageModelLabel(activeModel) : "未配置")}
               {pop === "model" && (
                 <div className="rd-pop" role="menu">
                   <h6>生图模型</h6>
-                  {imageModels.map((item) => option(item.id, item.id, item.id === activeModel, () => setSelectedImageModel(item.id), `${config.imageModelCosts?.[item.id] ?? DEFAULT_IMAGE_MODEL_CREDIT_COST} 积分/张`))}
+                  {imageModels.map((item) => option(item.id, getImageModelLabel(item.id), item.id === activeModel, () => setSelectedImageModel(item.id), `${config.imageModelCosts?.[item.id] ?? DEFAULT_IMAGE_MODEL_CREDIT_COST} 积分/张`))}
                 </div>
               )}
             </div>

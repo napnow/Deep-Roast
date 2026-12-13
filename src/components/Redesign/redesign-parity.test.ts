@@ -66,3 +66,17 @@ test("studio, img2img panel, and infinite canvas allow Gemini and Nano Banana 3 
   assert.match(editRoute, /IMAGE_GENERATION_CANCELLED/);
   assert.match(editBatchRoute, /IMAGE_GENERATION_CANCELLED/);
 });
+
+test("composer toolbar keeps Gemini model pills compact and avoids disabled-border width shift", () => {
+  const studio = readFileSync("src/components/Redesign/RedesignStudio.tsx", "utf8");
+  const shellCss = readFileSync("src/app/redesign-shell.css", "utf8");
+
+  assert.match(studio, /getImageModelLabel\(activeModel\)/);
+  assert.match(
+    shellCss,
+    /\.rd-go\{[^}]*border:1px solid transparent/,
+    ".rd-go must reserve its 1px border in enabled state so :disabled never shifts toolbar width",
+  );
+  assert.match(shellCss, /\.rd-popwrap\.is-model\{[^}]*max-width:184px/);
+  assert.match(shellCss, /\.rd-popwrap\.is-model \.rd-tok b\{max-width:120px\}/);
+});
