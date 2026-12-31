@@ -468,6 +468,7 @@ export default function RedesignStudio({
     const picked = picking && selectedIds.has(image.id);
     const open = () => (picking ? toggleSelected(image) : setPreview(image));
     const rowClasses = inRow ? ` is-row ${rowCardShapeClass(image.size, batchCount)}` : "";
+    const publishBadge = imagePublishBadge(image);
     return (
       <div
         key={image.id}
@@ -486,16 +487,16 @@ export default function RedesignStudio({
         }}
       >
         <img src={thumbSrc(image)} alt={image.prompt} loading="lazy" draggable={false} />
-        {imagePublishBadge(image) && (
+        {publishBadge && (
           <span
             className="rd-card-badge"
             style={{
-              color: imagePublishBadge(image) === "removed"
+              color: publishBadge === "removed"
                 ? "var(--warning)"
                 : "var(--accent)",
             }}
           >
-            {imagePublishBadge(image) === "removed" ? "已下架" : "画廊"}
+            {publishBadge === "removed" ? "已下架" : "画廊"}
           </span>
         )}
         {picking && (

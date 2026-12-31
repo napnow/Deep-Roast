@@ -206,7 +206,8 @@ export default function ImagePreviewModal({
               删除
             </button>
           </div>
-          <PublishToGalleryButton image={image} onChanged={onClose} />
+          {/* 发布成功后保持弹窗打开：用户通常会接着下载或复制提示词 */}
+          <PublishToGalleryButton image={image} />
         </div>
 
         <ConfirmDialog

@@ -554,6 +554,6 @@ export const galleryLikes = pgTable("gallery_likes", {
     .references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => ({
+  // 主键 (image_id, user_id) 的前缀已经覆盖「按图片统计/按人查」的查询，不再单建 image_id 索引
   pk: primaryKey({ columns: [table.imageId, table.userId] }),
-  imageIdx: index("gallery_likes_image_idx").on(table.imageId),
 }));

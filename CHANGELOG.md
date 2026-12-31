@@ -32,7 +32,7 @@
 ### 数据模型
 
 - `image_generations` 增 `published_at / takedown_at / takedown_by / takedown_reason` 与部分索引 `image_generations_published_idx`。
-- 新增 `gallery_likes` 表与 `gallery_likes_image_idx`。
+- 新增 `gallery_likes` 表；复合主键 `(image_id, user_id)` 的前缀已覆盖按图片查询，不再单建 `image_id` 索引（迁移 `0035` 删除了早期的冗余索引）。
 
 ### Verification
 

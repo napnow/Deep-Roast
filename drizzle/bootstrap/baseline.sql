@@ -281,7 +281,6 @@ CREATE INDEX "api_keys_user_status_idx" ON "api_keys" USING btree ("user_id","st
 CREATE INDEX "conversations_user_updated_idx" ON "conversations" USING btree ("user_id","updated_at");
 CREATE INDEX "credit_transactions_user_created_idx" ON "credit_transactions" USING btree ("user_id","created_at");
 CREATE UNIQUE INDEX "credit_transactions_reservation_id_unique" ON "credit_transactions" USING btree ("reservation_id");
-CREATE INDEX "gallery_likes_image_idx" ON "gallery_likes" USING btree ("image_id");
 CREATE INDEX "image_generations_user_created_idx" ON "image_generations" USING btree ("user_id","created_at");
 CREATE INDEX "image_generations_published_idx" ON "image_generations" USING btree ("published_at","id") WHERE "image_generations"."published_at" is not null;
 CREATE INDEX "image_generations_user_version_group_idx" ON "image_generations" USING btree ("user_id",coalesce("version_group_id", "id"),coalesce("created_at", timestamp '1970-01-01 00:00:00') desc,"id" desc);
