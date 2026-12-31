@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import { sizeAspect } from "@/components/Redesign/redesign-ui";
 import { apiJson, jsonBody } from "@/lib/client-api";
 import TakedownDialog from "./TakedownDialog";
+import { shouldRefreshOnReturn } from "./gallery-visibility";
 import { useGalleryFeed, type GalleryFeedItem } from "./useGalleryFeed";
 
 interface ShowcaseViewProps {
@@ -50,6 +51,9 @@ export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewPro
   const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // 切回标签页刷新：记住切走时刻与「第一张可见卡片」的位置，刷新后把滚动位置还原回去
+  const hiddenAtRef = useRef<number | null>(null);
+  const anchorRef = useRef<{ id: string; offset: number } | null>(null);
 
   // 观察根是滚动容器本身；sentinel 在本组件内部，ref 在首次 effect 时已就绪。
   // 依赖里带上 items.length：每拉完一页重新 observe 一次，保证 sentinel 一直可见时也能继续触发。
@@ -66,6 +70,53 @@ export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewPro
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [hasMore, loadMore, items.length]);
+
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const hiddenAt = hiddenAtRef.current;
+      hiddenAtRef.current = null;
+      if (!active || !shouldRefreshOnReturn(hiddenAt === null ? null : Date.now() - hiddenAt)) {
+        return;
+      }
+      // 看大图或填下架原因时不打断
+      if (openIndex !== null || pending !== null) return;
+
+      const container = scrollRef.current;
+      if (container) {
+        const top = container.getBoundingClientRect().top;
+        const first = [...container.querySelectorAll<HTMLElement>("[data-gallery-id]")]
+          .find((el) => el.getBoundingClientRect().bottom > top);
+        anchorRef.current = first?.dataset.galleryId
+          ? {
+              id: first.dataset.galleryId,
+              offset: first.getBoundingClientRect().top - top,
+            }
+          : null;
+      }
+      void reload();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [active, openIndex, pending, reload]);
+
+  // 列表刷新后把锚点卡片放回原来的屏幕位置，避免「切回来就跳回顶部」
+  useEffect(() => {
+    const anchor = anchorRef.current;
+    const container = scrollRef.current;
+    anchorRef.current = null;
+    if (!anchor || !container) return;
+    const el = container.querySelector<HTMLElement>(
+      `[data-gallery-id="${anchor.id}"]`,
+    );
+    if (!el) return;
+    const top = container.getBoundingClientRect().top;
+    const delta = el.getBoundingClientRect().top - top - anchor.offset;
+    if (Math.abs(delta) > 1) container.scrollTop += delta;
+  }, [items]);
 
   const closeLightbox = useCallback(() => setOpenIndex(null), []);
   const current = openIndex === null ? null : (items[openIndex] ?? null);
@@ -167,6 +218,7 @@ export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewPro
                 <div
                   key={item.id}
                   className="rd-card is-showcase"
+                  data-gallery-id={item.id}
                   role="button"
                   tabIndex={0}
                   aria-label={`查看作品：${item.prompt || "无提示词"}`}
