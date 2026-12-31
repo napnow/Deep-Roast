@@ -52,6 +52,9 @@ export default function Home() {
   // 画廊是独立视图，不能塞进 RedesignView：那个联合类型会流进 RedesignStudio 的
   // `view === "gallery" ? renderGallery() : renderCreate()`，showcase 会被误渲染成创作页。
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  // 画廊首次打开才挂载：它的首屏会请求 /api/gallery，没必要让每个进首页的人都拉一次。
+  // 一旦挂过就不再卸载，切走再切回时滚动位置与已加载分页都还在。
+  const [showcaseMounted, setShowcaseMounted] = useState(false);
   const mobileViewport = useMobileViewport();
 
   // The existing development-only preview identity gets an isolated demo image.
@@ -308,6 +311,7 @@ export default function Home() {
       }
       if (workspace === "showcase") {
         setShowcaseOpen(true);
+        setShowcaseMounted(true);
         setActiveMode("image");
         setDrawerOpen(false);
         setChatSidebarOpen(false);
@@ -331,6 +335,7 @@ export default function Home() {
     }
     if (nav === "showcase") {
       setShowcaseOpen(true);
+      setShowcaseMounted(true);
       handleModeChange("image");
       return;
     }
@@ -394,7 +399,7 @@ export default function Home() {
             aria-hidden={!showcaseOpen}
             inert={!showcaseOpen}
           >
-            <ShowcaseView isAdmin={isAdmin} />
+            {showcaseMounted && <ShowcaseView isAdmin={isAdmin} />}
           </section>
 
           <section
