@@ -399,7 +399,7 @@ export default function Home() {
             aria-hidden={!showcaseOpen}
             inert={!showcaseOpen}
           >
-            {showcaseMounted && <ShowcaseView isAdmin={isAdmin} />}
+            {showcaseMounted && <ShowcaseView isAdmin={isAdmin} active={showcaseOpen} />}
           </section>
 
           <section

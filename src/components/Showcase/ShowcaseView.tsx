@@ -12,6 +12,8 @@ import { useGalleryFeed, type GalleryFeedItem } from "./useGalleryFeed";
 
 interface ShowcaseViewProps {
   isAdmin: boolean;
+  /** 画廊是否在前台；每次切回都会重新拉取第一页 */
+  active?: boolean;
 }
 
 interface LikeState {
@@ -23,7 +25,7 @@ interface LikeState {
  * 画廊主视图：瀑布流卡片 + 无限滚动 + 大图预览 + 管理员就地下架。
  * 自己是滚动容器（外层 `.workspace-view` 是 overflow:hidden，用默认视口做观察根永远不触发）。
  */
-export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
+export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewProps) {
   const {
     items,
     loading,
@@ -33,7 +35,7 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
     loadMore,
     reload,
     removeItem,
-  } = useGalleryFeed();
+  } = useGalleryFeed(active);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [pending, setPending] = useState<GalleryFeedItem | null>(null);
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());

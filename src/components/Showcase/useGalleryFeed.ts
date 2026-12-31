@@ -25,8 +25,12 @@ interface GalleryFeedResponse {
 /**
  * 画廊游标分页：首屏一次，之后按 nextCursor 追加。
  * 用 inFlight ref 挡住并发请求（IntersectionObserver 与「加载更多」按钮可能同时触发）。
+ *
+ * `active` 为真时自动重新拉第一页：画廊视图挂载后不会卸载，
+ * 但用户每次切回画廊都应该看到最新内容（例如刚在别处下架的作品），
+ * 而不是要求刷新整站。
  */
-export function useGalleryFeed() {
+export function useGalleryFeed(active = true) {
   const [items, setItems] = useState<GalleryFeedItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,8 +63,9 @@ export function useGalleryFeed() {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     void load(null);
-  }, [load]);
+  }, [active, load]);
 
   const loadMore = useCallback(() => {
     if (!nextCursor || inFlight.current) return;
