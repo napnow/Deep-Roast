@@ -10,6 +10,7 @@ import {
   jsonb,
   uniqueIndex,
   index,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import type { MessageMetadata } from "@/types";
 
@@ -542,3 +543,17 @@ export const cards = pgTable("cards", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+// 画廊点赞：主键天然防重复，图片或用户删除时级联清掉
+export const galleryLikes = pgTable("gallery_likes", {
+  imageId: uuid("image_id")
+    .notNull()
+    .references(() => imageGenerations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.imageId, table.userId] }),
+  imageIdx: index("gallery_likes_image_idx").on(table.imageId),
+}));

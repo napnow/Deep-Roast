@@ -204,6 +204,13 @@
       "when": 1798686310682,
       "tag": "0033_gallery_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798691969145,
+      "tag": "0034_gallery_likes",
+      "breakpoints": true
     }
   ]
 }
