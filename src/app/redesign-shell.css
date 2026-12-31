@@ -411,3 +411,4 @@
 .rd-card.is-showcase:hover .rd-showcase-takedown,.rd-card.is-showcase:focus-within .rd-showcase-takedown{opacity:1}
 @media (hover:none){.rd-showcase-caption small{opacity:.85}.rd-showcase-takedown{opacity:1}}
 @media (prefers-reduced-motion:reduce){.rd-showcase-takedown{transition:none}}
+.showcase-view{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}

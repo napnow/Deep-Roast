@@ -10,7 +10,6 @@ import { useGalleryFeed, type GalleryFeedItem } from "./useGalleryFeed";
 
 interface ShowcaseViewProps {
   isAdmin: boolean;
-  onOpenWallet?: () => void;
 }
 
 /**
@@ -68,11 +67,7 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
   }
 
   return (
-    <div
-      ref={scrollRef}
-      className="showcase-view"
-      style={{ height: "100%", overflowY: "auto" }}
-    >
+    <div ref={scrollRef} className="showcase-view">
       <div className="rd-wrap">
         <div className="rd-gbar">
           <div className="rd-gbar__title">
