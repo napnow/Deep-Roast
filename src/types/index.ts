@@ -236,6 +236,8 @@ export interface ImageCleanupPreview {
   imageCount: number;
   artifactCount: number;
   estimatedBytes: number;
+  /** 已发布到画廊、本次清理会保留的作品数量 */
+  publishedCount: number;
 }
 
 export interface ImageCleanupResult extends ImageCleanupPreview {

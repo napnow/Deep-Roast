@@ -1,7 +1,7 @@
 import { stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type {
   NodePgDatabase,
   NodePgTransaction,
@@ -180,14 +180,18 @@ async function loadImageCleanupRows(
     })
     .from(imageGenerations)
     .innerJoin(users, eq(users.id, imageGenerations.userId))
-    .where(userFilter)
+    // 已发布到画廊的作品不在批量清理范围内：它们是被作者主动挑选出来的内容，
+    // 想清理必须先在图库/画廊里撤回，避免一次误点把选品全部删掉。
+    .where(and(userFilter, isNull(imageGenerations.publishedAt)))
     .orderBy(asc(imageGenerations.id));
 }
 
 async function summarizeImageCleanupRows(
   rows: ImageCleanupRow[],
   artifacts = uniqueArtifacts(rows),
-): Promise<ImageCleanupPreview & { artifacts: ImageCleanupArtifact[] }> {
+): Promise<
+  Omit<ImageCleanupPreview, "publishedCount"> & { artifacts: ImageCleanupArtifact[] }
+> {
   let estimatedBytes = 0;
   for (const artifact of artifacts) {
     try {
@@ -208,13 +212,17 @@ async function summarizeImageCleanupRows(
 }
 
 function toPreview(
-  summary: ImageCleanupPreview & { artifacts: ImageCleanupArtifact[] },
+  summary: Omit<ImageCleanupPreview, "publishedCount"> & {
+    artifacts: ImageCleanupArtifact[];
+  },
+  publishedCount: number,
 ): ImageCleanupPreview {
   return {
     userCount: summary.userCount,
     imageCount: summary.imageCount,
     artifactCount: summary.artifactCount,
     estimatedBytes: summary.estimatedBytes,
+    publishedCount,
   };
 }
 
@@ -241,10 +249,20 @@ async function removeImageArtifacts(artifacts: ImageCleanupArtifact[]) {
   return { deletedArtifacts, fileCleanupFailures };
 }
 
+/** 批量清理会保留的已发布作品数量（用于弹窗提示） */
+async function countPublishedImages(client: DatabaseClient): Promise<number> {
+  const [row] = await client
+    .select({ value: sql<number>`count(*)`.mapWith(Number) })
+    .from(imageGenerations)
+    .innerJoin(users, eq(users.id, imageGenerations.userId))
+    .where(and(eq(users.role, "user"), isNotNull(imageGenerations.publishedAt)));
+  return row?.value ?? 0;
+}
+
 export async function previewImageCleanup(): Promise<ImageCleanupPreview> {
   const rows = await loadImageCleanupRows(db);
   const summary = await summarizeImageCleanupRows(rows);
-  return toPreview(summary);
+  return toPreview(summary, await countPublishedImages(db));
 }
 
 export async function cleanupImages(): Promise<ImageCleanupResult> {
@@ -270,5 +288,9 @@ export async function cleanupImages(): Promise<ImageCleanupResult> {
 
   const summary = await summarizeImageCleanupRows(rows);
   const fileResult = await removeImageArtifacts(summary.artifacts);
-  return { ...toPreview(summary), ...fileResult, deletedRecords: rows.length };
+  return {
+    ...toPreview(summary, await countPublishedImages(db)),
+    ...fileResult,
+    deletedRecords: rows.length,
+  };
 }

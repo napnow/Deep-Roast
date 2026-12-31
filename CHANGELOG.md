@@ -30,6 +30,11 @@
 - 画廊图片响应改为 `Cache-Control: private, max-age=60`（仅已发布且未下架）；私有图、下载、`check` 分支保持 `no-store`。
 - 发布限流 30/小时，点赞限流 120/小时；只能给「已发布且未下架」的作品点赞。
 
+### 与既有清理流程的边界
+
+- 后台「清理用户图片」**只清理未发布的作品**：已发布到画廊的作品会被保留，预览与弹窗会显示「保留的画廊作品 N 张」，需要先撤回才能清理。真实库验证：预览 `imageCount` 只算未发布，执行后已发布作品仍在。
+- 作者删除自己的图、或管理员清理长时间未登录用户时，对应作品会正常从画廊消失（行被删、点赞随外键级联清除），这是预期行为。
+
 ### 数据模型
 
 - `image_generations` 增 `published_at / takedown_at / takedown_by / takedown_reason` 与部分索引 `image_generations_published_idx`。

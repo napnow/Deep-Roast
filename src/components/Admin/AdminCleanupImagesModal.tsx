@@ -188,7 +188,8 @@ export default function AdminCleanupImagesModal({
                   即将清理全站用户图片
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  此操作不可恢复；用户账号仍会保留，但图片历史记录将被删除。
+                  此操作不可恢复；用户账号仍会保留，未发布的图片历史记录将被删除。
+                  已发布到画廊的作品（{preview.publishedCount} 张）会被保留，需要先在图库或画廊里撤回才能清理。
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -196,6 +197,7 @@ export default function AdminCleanupImagesModal({
                   ["涉及用户", preview.userCount],
                   ["图片记录", preview.imageCount],
                   ["图片文件", preview.artifactCount],
+                  ["保留的画廊作品", preview.publishedCount],
                   ["预计释放", formatBytes(preview.estimatedBytes)],
                 ].map(([label, value]) => (
                   <div
