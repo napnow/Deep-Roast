@@ -1,0 +1,259 @@
+"use client";
+/* eslint-disable @next/next/no-img-element */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Lightbox from "@/components/ui/Lightbox";
+import { AppIcon } from "@/components/ui/icons";
+import { sizeAspect } from "@/components/Redesign/redesign-ui";
+import TakedownDialog from "./TakedownDialog";
+import { useGalleryFeed, type GalleryFeedItem } from "./useGalleryFeed";
+
+interface ShowcaseViewProps {
+  isAdmin: boolean;
+  onOpenWallet?: () => void;
+}
+
+/**
+ * 画廊主视图：瀑布流卡片 + 无限滚动 + 大图预览 + 管理员就地下架。
+ * 自己是滚动容器（外层 `.workspace-view` 是 overflow:hidden，用默认视口做观察根永远不触发）。
+ */
+export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
+  const {
+    items,
+    loading,
+    loadingMore,
+    error,
+    hasMore,
+    loadMore,
+    reload,
+    removeItem,
+  } = useGalleryFeed();
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [pending, setPending] = useState<GalleryFeedItem | null>(null);
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // 观察根是滚动容器本身；sentinel 在本组件内部，ref 在首次 effect 时已就绪。
+  // 依赖里带上 items.length：每拉完一页重新 observe 一次，保证 sentinel 一直可见时也能继续触发。
+  useEffect(() => {
+    const root = scrollRef.current;
+    const sentinel = sentinelRef.current;
+    if (!root || !sentinel || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore();
+      },
+      { root, rootMargin: "400px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore, items.length]);
+
+  const closeLightbox = useCallback(() => setOpenIndex(null), []);
+  const current = openIndex === null ? null : (items[openIndex] ?? null);
+
+  function markFailed(id: string) {
+    setFailedIds((currentIds) => {
+      if (currentIds.has(id)) return currentIds;
+      const next = new Set(currentIds);
+      next.add(id);
+      return next;
+    });
+  }
+
+  function aspectOf(size: string) {
+    const { w, h } = sizeAspect(size);
+    return `${w} / ${h}`;
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className="showcase-view"
+      style={{ height: "100%", overflowY: "auto" }}
+    >
+      <div className="rd-wrap">
+        <div className="rd-gbar">
+          <div className="rd-gbar__title">
+            <h2>画廊</h2>
+            <span>
+              {loading ? "正在加载…" : `${items.length}${hasMore ? "+" : ""} 张作品`}
+            </span>
+          </div>
+        </div>
+
+        {loading && !items.length ? (
+          <div className="rd-empty is-small">
+            <p>正在加载画廊…</p>
+          </div>
+        ) : error && !items.length ? (
+          <div className="rd-empty is-small">
+            <p>{error}</p>
+            <button type="button" className="rd-bb is-visible" onClick={reload}>
+              重新加载
+            </button>
+          </div>
+        ) : !items.length ? (
+          <div className="rd-empty is-small">
+            <p>画廊还空着，去图库发布第一张作品吧</p>
+          </div>
+        ) : (
+          <div className="rd-grid">
+            {items.map((item, index) => {
+              const failed = failedIds.has(item.id);
+              return (
+                <div
+                  key={item.id}
+                  className="rd-card is-showcase"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`查看作品：${item.prompt || "无提示词"}`}
+                  onClick={() => setOpenIndex(index)}
+                  onKeyDown={(event) => {
+                    // 卡片里有「下架」按钮，键盘事件会冒泡上来，只认卡片本身的按键。
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setOpenIndex(index);
+                    }
+                  }}
+                >
+                  {failed ? (
+                    <p
+                      className="rd-showcase-missing"
+                      style={{ aspectRatio: aspectOf(item.size) }}
+                    >
+                      作品已不可见
+                    </p>
+                  ) : (
+                    <img
+                      src={item.thumbUrl}
+                      alt={item.prompt || "画廊作品"}
+                      loading="lazy"
+                      decoding="async"
+                      className="rd-showcase-img"
+                      style={{ aspectRatio: aspectOf(item.size) }}
+                      onError={() => markFailed(item.id)}
+                    />
+                  )}
+                  <p className="rd-showcase-caption">
+                    <span>{item.prompt || "无提示词"}</span>
+                    <small>
+                      {item.authorName} · {item.model}
+                    </small>
+                  </p>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="rd-bb is-visible is-danger rd-showcase-takedown"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setPending(item);
+                      }}
+                    >
+                      下架
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {items.length > 0 && (
+          <div className="rd-more-wrap" aria-live="polite">
+            {loadingMore ? (
+              "正在加载更多…"
+            ) : error ? (
+              <button type="button" className="rd-bb is-visible" onClick={loadMore}>
+                加载失败，重试
+              </button>
+            ) : hasMore ? (
+              <button type="button" className="rd-bb is-visible" onClick={loadMore}>
+                加载更多
+              </button>
+            ) : (
+              "没有更多了"
+            )}
+          </div>
+        )}
+
+        <div ref={sentinelRef} style={{ height: 1 }} />
+      </div>
+
+      <Lightbox
+        open={Boolean(current)}
+        label="画廊作品"
+        historyGuard
+        onClose={closeLightbox}
+        hasPrev={(openIndex ?? 0) > 0}
+        hasNext={openIndex !== null && openIndex < items.length - 1}
+        onPrev={() =>
+          setOpenIndex((index) => (index === null ? null : Math.max(0, index - 1)))
+        }
+        onNext={() =>
+          setOpenIndex((index) =>
+            index === null ? null : Math.min(items.length - 1, index + 1),
+          )
+        }
+      >
+        {current && (
+          <>
+            <div className="rd-lb-media">
+              <img src={current.imageUrl} alt={current.prompt || "画廊作品"} />
+            </div>
+            <figcaption>
+              <div className="rd-lb-prompt">
+                <p>{current.prompt || "未命名作品"}</p>
+              </div>
+              <div className="rd-lb-footer">
+                <span className="rd-lb-meta">
+                  {current.authorName} · {current.model} · {current.size}
+                </span>
+                <div className="rd-lb-actions">
+                  <a
+                    className="rd-bb is-visible"
+                    href={current.imageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <AppIcon name="maximize" size={13} />
+                    查看原图
+                  </a>
+                  <button
+                    type="button"
+                    className="rd-bb is-visible"
+                    onClick={() => void navigator.clipboard?.writeText(current.prompt)}
+                  >
+                    <AppIcon name="copy" size={13} />
+                    复制提示词
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="rd-bb is-visible is-danger"
+                      onClick={() => setPending(current)}
+                    >
+                      下架
+                    </button>
+                  )}
+                </div>
+              </div>
+            </figcaption>
+          </>
+        )}
+      </Lightbox>
+
+      <TakedownDialog
+        image={pending}
+        onClose={() => setPending(null)}
+        onDone={(id) => {
+          removeItem(id);
+          setPending(null);
+          setOpenIndex(null);
+        }}
+      />
+    </div>
+  );
+}
