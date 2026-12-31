@@ -19,6 +19,7 @@ import AdminDirectory from "@/components/Admin/AdminDirectory";
 import { loadAdminUserDetails } from "@/components/Admin/admin-user-details";
 import { apiJson } from "@/lib/client-api";
 import AdminImagesTab from "@/components/Admin/AdminImagesTab";
+import AdminGalleryTab from "@/components/Admin/AdminGalleryTab";
 import AdminCreditsTab from "@/components/Admin/AdminCreditsTab";
 import AdminConversationsTab from "@/components/Admin/AdminConversationsTab";
 import AdminImageDetailModal from "@/components/Admin/AdminImageDetailModal";
@@ -54,7 +55,7 @@ export default function AdminPage() {
   const [adjustNote, setAdjustNote] = useState("");
   const [adjustLoading, setAdjustLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "images" | "credits" | "conversations" | "apiKeys"
+    "images" | "gallery" | "credits" | "conversations" | "apiKeys"
   >("images");
   const [convList, setConvList] = useState<Conversation[]>([]);
   const [expandedConv, setExpandedConv] = useState<string | null>(null);
@@ -686,6 +687,11 @@ export default function AdminPage() {
                     count: images.length,
                   },
                   {
+                    key: "gallery" as const,
+                    label: "画廊",
+                    count: null,
+                  },
+                  {
                     key: "conversations" as const,
                     label: "对话",
                     count: convList.length,
@@ -743,6 +749,7 @@ export default function AdminPage() {
                 {activeTab === "images" && (
                   <AdminImagesTab images={images} onSelect={setImageDetail} />
                 )}
+                {activeTab === "gallery" && <AdminGalleryTab />}
                 {activeTab === "conversations" && (
                   <AdminConversationsTab
                     conversations={convList}
