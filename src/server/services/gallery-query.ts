@@ -59,8 +59,9 @@ export interface GalleryItem {
   prompt: string;
   model: string;
   size: string;
-  authorId: string;
-  authorName: string;
+  /** 仅管理员列表返回；公开画廊不暴露作者身份 */
+  authorId?: string;
+  authorName?: string;
   /** 发布时间；已撤回但仍带下架记录的行为 null */
   publishedAt: string | null;
   /** 排序/游标键（published_at 回退到 takedown_at） */
@@ -85,6 +86,8 @@ export async function listGalleryPage(input: {
   status?: "published" | "removed" | "all";
   /** 当前请求者 id，用于算「我是否点过赞」 */
   viewerId: string;
+  /** 是否返回作者用户名；只有后台审核需要，公开画廊一律不带 */
+  includeAuthor?: boolean;
 }): Promise<{ items: GalleryItem[]; nextCursor: string | null }> {
   const status = input.status ?? "published";
   const term = (input.query ?? "").trim();
@@ -158,8 +161,9 @@ export async function listGalleryPage(input: {
       prompt: row.prompt,
       model: row.model,
       size: row.size,
-      authorId: row.authorId,
-      authorName: row.authorName,
+      ...(input.includeAuthor
+        ? { authorId: row.authorId, authorName: row.authorName }
+        : {}),
       publishedAt: row.publishedAt?.toISOString() ?? null,
       sortAt: row.sortAt ? new Date(row.sortAt as string | Date).toISOString() : null,
       takedownAt: row.takedownAt?.toISOString() ?? null,

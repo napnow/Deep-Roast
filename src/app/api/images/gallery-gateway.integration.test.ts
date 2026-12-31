@@ -150,6 +150,7 @@ test(
         cursor: null,
         status: "removed",
         viewerId: stranger,
+        includeAuthor: true,
       });
       const found = adminRemoved.items.find((item) => item.id === ids[2]);
       assert.ok(found, "withdrawn-but-taken-down rows must stay visible to moderators");
@@ -167,6 +168,16 @@ test(
         false,
         "the public gallery must not list a withdrawn image",
       );
+
+      // 8. 公开画廊不暴露作者身份；后台审核列表需要它
+      const publicItem = publicPage.items.find((item) => item.id === ids[0]);
+      assert.ok(publicItem);
+      assert.equal(
+        "authorName" in publicItem!,
+        false,
+        "the public gallery must not expose the uploader name",
+      );
+      assert.equal(adminRemoved.items.some((item) => "authorName" in item), true);
 
       // 7. 下架后重新发布前，他人依旧读不到原图（不带 thumb）
       const removedOriginal = await GET(

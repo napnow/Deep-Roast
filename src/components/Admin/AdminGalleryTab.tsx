@@ -12,7 +12,7 @@ interface AdminGalleryItem {
   prompt: string;
   model: string;
   size: string;
-  authorName: string;
+  authorName?: string;
   /** 已撤回但仍带下架记录的作品为 null */
   publishedAt: string | null;
   takedownAt: string | null;
@@ -214,7 +214,7 @@ export default function AdminGalleryTab() {
                   {item.prompt || "无提示词"}
                 </span>
                 <span style={{ color: "var(--text-muted)" }}>
-                  {item.authorName} · {item.model}
+                  {item.authorName ?? "未知作者"} · {item.model}
                 </span>
                 <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>
                   {item.publishedAt

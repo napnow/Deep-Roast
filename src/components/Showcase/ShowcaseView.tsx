@@ -198,9 +198,7 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
                   )}
                   <p className="rd-showcase-caption">
                     <span>{item.prompt || "无提示词"}</span>
-                    <small>
-                      {item.authorName} · {item.model}
-                    </small>
+                    <small>{item.model}</small>
                   </p>
                   {isAdmin && (
                     <button
@@ -283,7 +281,7 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
               </div>
               <div className="rd-lb-footer">
                 <span className="rd-lb-meta">
-                  {current.authorName} · {current.model} · {current.size}
+                  {current.model} · {current.size}
                 </span>
                 <div className="rd-lb-actions">
                   <a

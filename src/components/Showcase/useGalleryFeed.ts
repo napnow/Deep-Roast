@@ -10,8 +10,6 @@ export interface GalleryFeedItem {
   prompt: string;
   model: string;
   size: string;
-  authorId: string;
-  authorName: string;
   publishedAt: string;
   takedownAt: string | null;
   takedownReason: string | null;
