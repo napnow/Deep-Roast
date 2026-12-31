@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
@@ -10,6 +10,7 @@ import {
   type RequestUser,
 } from "@/server/auth";
 import { ApiError, handleRoute } from "@/server/http";
+import { canServeImageToViewer } from "@/server/services/gallery-access";
 import { imageResponse } from "@/server/services/image-response";
 import {
   assertLegacyImageKey,
@@ -90,15 +91,44 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
         )
         .limit(1)
     : [];
+
+  // 第四分支：共享画廊。仅当本人分支查空、且不是签名 token / owner 代看时才尝试，
+  // 命中后由纯函数 canServeImageToViewer 决定是否放行（已发布且未下架）。
+  let galleryVisible = false;
+  let galleryRecord = record;
+  if (!galleryRecord && !token && owner === null && isPrivateStorageKey) {
+    const [shared] = await db
+      .select({
+        id: imageGenerations.id,
+        userId: imageGenerations.userId,
+        storageKey: imageGenerations.storageKey,
+        imageUrl: imageGenerations.imageUrl,
+        publishedAt: imageGenerations.publishedAt,
+        takedownAt: imageGenerations.takedownAt,
+      })
+      .from(imageGenerations)
+      .where(
+        and(
+          eq(imageGenerations.storageKey, key),
+          isNotNull(imageGenerations.publishedAt),
+        ),
+      )
+      .limit(1);
+    if (shared && canServeImageToViewer(shared, userId)) {
+      galleryRecord = shared;
+      galleryVisible = true;
+    }
+  }
+
   if (token && !record) {
     throw new ApiError("Image authorization failed", 403, "IMAGE_ACCESS_DENIED");
   }
-  if (!record && !legacyRecord) {
+  if (!galleryRecord && !legacyRecord) {
     throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND");
   }
 
   const useThumb = url.searchParams.get("thumb") === "1";
-  const filePath = record
+  const filePath = galleryRecord
     ? useThumb
       ? privateThumbnailPath(privateImageRoot(), key)
       : privateImagePath(privateImageRoot(), key)
@@ -131,7 +161,7 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
   try {
     body = await readFile(filePath);
   } catch {
-    if (record && useThumb) {
+    if (galleryRecord && useThumb) {
       body = await readFile(privateImagePath(privateImageRoot(), key));
       servedThumb = false;
     } else {
@@ -139,5 +169,5 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
     }
   }
 
-  return imageResponse(body, key, servedThumb, false);
+  return imageResponse(body, key, servedThumb, false, false, galleryVisible);
 });

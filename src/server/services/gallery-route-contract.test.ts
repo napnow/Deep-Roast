@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const imageRoute = "src/app/api/images/[key]/route.ts";
+
+test("image route keeps the private path untouched and adds a published branch", () => {
+  const source = readFileSync(imageRoute, "utf8");
+  // 现有三段鉴权必须还在
+  assert.match(source, /verifyImageAccessToken/);
+  assert.match(source, /requireActiveAdmin/);
+  assert.match(source, /requireActiveUser/);
+  // 新增：纯函数判定 + 已发布兜底查询
+  assert.match(source, /canServeImageToViewer/);
+  assert.match(source, /isNotNull\(imageGenerations\.publishedAt\)/);
+  assert.match(source, /IMAGE_ACCESS_DENIED/);
+  // 第四分支只在本人查空、非 token、非 owner 代看、私有 key 时触发
+  assert.match(
+    source,
+    /!galleryRecord && !token && owner === null && isPrivateStorageKey/,
+  );
+});
+
+test("gallery image responses are cacheable only on the published branch", () => {
+  const source = readFileSync(imageRoute, "utf8");
+  assert.match(source, /galleryVisible/);
+  assert.match(source, /imageResponse\([^)]*galleryVisible\)/);
+  // check 早退分支保持原有五参数调用（no-store）
+  assert.match(
+    source,
+    /imageResponse\(header\.subarray\(0, bytesRead\), key, false, true, true\)/,
+  );
+  const response = readFileSync("src/server/services/image-response.ts", "utf8");
+  assert.match(response, /cacheable \? "private, max-age=60" : "private, no-store"/);
+  assert.match(response, /cacheable = false/);
+});
