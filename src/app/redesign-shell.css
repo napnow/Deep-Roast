@@ -398,7 +398,7 @@
   .rd-compact-params.is-mode-active{border-color:var(--border-strong) !important}
 }
 
-.rd-card-badge{position:absolute;top:8px;left:8px;z-index:1;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:1.6}
+.rd-card-badge{position:absolute;top:8px;left:8px;z-index:1;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:650;line-height:1.6;background:var(--bg-elevated);border:1px solid var(--border-strong);box-shadow:var(--shadow-sm)}
 
 /* 画廊：卡片内提示词渐变条、坏图占位、管理员下架按钮 */
 .rd-card.is-showcase{position:relative}
@@ -410,5 +410,8 @@
 .rd-showcase-takedown{position:absolute;top:8px;right:8px;opacity:0;transition:opacity var(--duration-fast) ease}
 .rd-card.is-showcase:hover .rd-showcase-takedown,.rd-card.is-showcase:focus-within .rd-showcase-takedown{opacity:1}
 @media (hover:none){.rd-showcase-caption small{opacity:.85}.rd-showcase-takedown{opacity:1}}
+/* 窄屏卡片只有 140px 宽，浮按钮会盖掉半个画面：手机上改为在大图里下架 */
+@media (max-width:640px){.rd-showcase-takedown{display:none}}
 @media (prefers-reduced-motion:reduce){.rd-showcase-takedown{transition:none}}
-.showcase-view{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.showcase-view{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:28px 28px 48px;box-sizing:border-box}
+@media (max-width:767px){.showcase-view{padding:18px 14px 32px}}

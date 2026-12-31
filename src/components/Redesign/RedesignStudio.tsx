@@ -486,9 +486,6 @@ export default function RedesignStudio({
           <span
             className="rd-card-badge"
             style={{
-              background: imagePublishBadge(image) === "removed"
-                ? "var(--warning-surface)"
-                : "var(--accent-surface)",
               color: imagePublishBadge(image) === "removed"
                 ? "var(--warning)"
                 : "var(--accent)",
