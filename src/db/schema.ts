@@ -186,6 +186,10 @@ export const siteSettings = pgTable(
     donationImagePath: text("donation_image_path").notNull().default(""),
     /** 打赏弹窗展示的自定义文案，空则显示默认文案 */
     donationText: text("donation_text").notNull().default(""),
+    /** 画廊作品保留天数：到期自动从画廊下架（0=关闭）；图片本身保留在作者图库 */
+    galleryRetentionDays: integer("gallery_retention_days")
+      .notNull()
+      .default(0),
     /** 邀请功能开关（1=开 0=关） */
     invitationEnabled: integer("invitation_enabled").notNull().default(1),
     /** 每次成功邀请奖励积分，允许为 0 */
@@ -198,6 +202,10 @@ export const siteSettings = pgTable(
   },
   (table) => ({
     singleRowCheck: check("site_settings_single_row", sql`${table.id} = 1`),
+    galleryRetentionDaysRange: check(
+      "site_settings_gallery_retention_days_range",
+      sql`${table.galleryRetentionDays} >= 0 and ${table.galleryRetentionDays} <= 3650`,
+    ),
     signupBonusCreditsNonNegative: check(
       "site_settings_signup_bonus_credits_non_negative",
       sql`${table.signupBonusCredits} >= 0`,
@@ -392,6 +400,8 @@ export const imageGenerations = pgTable("image_generations", {
     onDelete: "set null",
   }),
   takedownReason: text("takedown_reason"),
+  /** 到期自动下架的时刻；与 takedown_at 区分（后者是人工下架，带审核锁） */
+  autoRetiredAt: timestamp("auto_retired_at"),
 }, (table) => ({
   userCreatedIdx: index("image_generations_user_created_idx").on(
     table.userId,

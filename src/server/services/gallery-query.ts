@@ -68,6 +68,8 @@ export interface GalleryItem {
   sortAt: string | null;
   takedownAt: string | null;
   takedownReason: string | null;
+  /** 到期自动下架的时刻（人工下架看 takedownAt） */
+  autoRetiredAt: string | null;
   /** 全站点赞总数（所有人） */
   likeCount: number;
   /** 当前请求者是否点过赞 */
@@ -97,15 +99,21 @@ export async function listGalleryPage(input: {
 
   // 排序/游标键：已撤回但保留下架记录的行（published_at 为空）也要能在后台被找到，
   // 否则管理员点不到「恢复」，作者就永久不能重新发布这张图。
-  const sortAt = sql`coalesce(${imageGenerations.publishedAt}, ${imageGenerations.takedownAt})`;
+  const sortAt = sql`coalesce(${imageGenerations.publishedAt}, ${imageGenerations.takedownAt}, ${imageGenerations.autoRetiredAt})`;
   const conditions = [
     status === "published" ? isNotNull(imageGenerations.publishedAt) : undefined,
     status === "published" ? isNull(imageGenerations.takedownAt) : undefined,
-    status === "removed" ? isNotNull(imageGenerations.takedownAt) : undefined,
+    status === "removed"
+      ? or(
+          isNotNull(imageGenerations.takedownAt),
+          isNotNull(imageGenerations.autoRetiredAt),
+        )
+      : undefined,
     status === "all"
       ? or(
           isNotNull(imageGenerations.publishedAt),
           isNotNull(imageGenerations.takedownAt),
+          isNotNull(imageGenerations.autoRetiredAt),
         )
       : undefined,
     isNotNull(imageGenerations.thumbStorageKey),
@@ -135,6 +143,7 @@ export async function listGalleryPage(input: {
       storageKey: imageGenerations.storageKey,
       publishedAt: imageGenerations.publishedAt,
       takedownAt: imageGenerations.takedownAt,
+      autoRetiredAt: imageGenerations.autoRetiredAt,
       sortAt,
       takedownReason: imageGenerations.takedownReason,
       authorId: users.id,
@@ -168,6 +177,7 @@ export async function listGalleryPage(input: {
       sortAt: row.sortAt ? new Date(row.sortAt as string | Date).toISOString() : null,
       takedownAt: row.takedownAt?.toISOString() ?? null,
       takedownReason: row.takedownReason,
+      autoRetiredAt: row.autoRetiredAt?.toISOString() ?? null,
       likeCount: row.likeCount,
       liked: row.liked,
     }];

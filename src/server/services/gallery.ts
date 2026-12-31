@@ -28,6 +28,7 @@ async function loadOwnedImage(userId: string, imageId: string) {
       thumbStorageKey: imageGenerations.thumbStorageKey,
       publishedAt: imageGenerations.publishedAt,
       takedownAt: imageGenerations.takedownAt,
+      autoRetiredAt: imageGenerations.autoRetiredAt,
     })
     .from(imageGenerations)
     .where(

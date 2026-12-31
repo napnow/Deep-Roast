@@ -5,10 +5,13 @@ import {
   listGalleryPage,
   normalizeGalleryLimit,
 } from "@/server/services/gallery-query";
+import { maybeRetireExpiredGalleryImages } from "@/server/services/gallery-retention";
 
 // GET /api/admin/gallery — 管理员审核列表（含已下架）
 export const GET = handleRoute(async (req) => {
   const admin = await requireActiveAdmin(req);
+  // 打开审核列表时顺带跑一次机会式扫描，管理员能直接看到刚到期下架的作品
+  await maybeRetireExpiredGalleryImages();
   const params = new URL(req.url).searchParams;
   const rawStatus = params.get("status") ?? "published";
   const status =

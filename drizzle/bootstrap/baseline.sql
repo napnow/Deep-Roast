@@ -88,6 +88,7 @@ CREATE TABLE "image_generations" (
 	"takedown_at" timestamp,
 	"takedown_by" uuid,
 	"takedown_reason" text,
+	"auto_retired_at" timestamp,
 	CONSTRAINT "image_generations_source_not_self" CHECK ("image_generations"."source_image_id" is null or "image_generations"."source_image_id" <> "image_generations"."id"),
 	CONSTRAINT "image_generations_source_mode_valid" CHECK ("image_generations"."source_mode" is null or "image_generations"."source_mode" in ('text', 'edit'))
 );
@@ -202,11 +203,13 @@ CREATE TABLE "site_settings" (
 	"donation_enabled" integer DEFAULT 1 NOT NULL,
 	"donation_image_path" text DEFAULT '' NOT NULL,
 	"donation_text" text DEFAULT '' NOT NULL,
+	"gallery_retention_days" integer DEFAULT 0 NOT NULL,
 	"invitation_enabled" integer DEFAULT 1 NOT NULL,
 	"invitation_reward" integer DEFAULT 200 NOT NULL,
 	"invitation_invitee_reward" integer DEFAULT 50 NOT NULL,
 	"updated_at" timestamp DEFAULT now(),
 	CONSTRAINT "site_settings_single_row" CHECK ("site_settings"."id" = 1),
+	CONSTRAINT "site_settings_gallery_retention_days_range" CHECK ("site_settings"."gallery_retention_days" >= 0 and "site_settings"."gallery_retention_days" <= 3650),
 	CONSTRAINT "site_settings_signup_bonus_credits_non_negative" CHECK ("site_settings"."signup_bonus_credits" >= 0),
 	CONSTRAINT "site_settings_invitation_reward_non_negative" CHECK ("site_settings"."invitation_reward" >= 0),
 	CONSTRAINT "site_settings_invitation_invitee_reward_non_negative" CHECK ("site_settings"."invitation_invitee_reward" >= 0),

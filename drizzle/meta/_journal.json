@@ -218,6 +218,13 @@
       "when": 1798694668761,
       "tag": "0035_drop_gallery_likes_index",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798696796155,
+      "tag": "0036_gallery_retention",
+      "breakpoints": true
     }
   ]
 }

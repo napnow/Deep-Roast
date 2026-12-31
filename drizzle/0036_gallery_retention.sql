@@ -1,0 +1,3 @@
+ALTER TABLE "image_generations" ADD COLUMN "auto_retired_at" timestamp;--> statement-breakpoint
+ALTER TABLE "site_settings" ADD COLUMN "gallery_retention_days" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "site_settings" ADD CONSTRAINT "site_settings_gallery_retention_days_range" CHECK ("site_settings"."gallery_retention_days" >= 0 and "site_settings"."gallery_retention_days" <= 3650);

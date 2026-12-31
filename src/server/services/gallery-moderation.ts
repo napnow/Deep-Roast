@@ -55,6 +55,7 @@ export async function moderateGalleryImage(input: {
       id: imageGenerations.id,
       publishedAt: imageGenerations.publishedAt,
       takedownAt: imageGenerations.takedownAt,
+      autoRetiredAt: imageGenerations.autoRetiredAt,
     })
     .from(imageGenerations)
     .where(eq(imageGenerations.id, input.imageId))
@@ -64,6 +65,21 @@ export async function moderateGalleryImage(input: {
   assertModerationTarget(row, input.action);
 
   if (input.action === "restore") {
+    // 到期自动下架的作品：恢复 = 重新上架（它没有审核锁，只需重新发布）
+    if (row.autoRetiredAt && !row.takedownAt) {
+      const [republished] = await db
+        .update(imageGenerations)
+        .set({ publishedAt: new Date(), autoRetiredAt: null })
+        .where(eq(imageGenerations.id, input.imageId))
+        .returning({
+          takedownAt: imageGenerations.takedownAt,
+          takedownReason: imageGenerations.takedownReason,
+        });
+      return {
+        takedownAt: republished?.takedownAt?.toISOString() ?? null,
+        takedownReason: republished?.takedownReason ?? null,
+      };
+    }
     const [updated] = await db
       .update(imageGenerations)
       .set({ takedownAt: null, takedownBy: null, takedownReason: null })

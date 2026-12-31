@@ -17,6 +17,8 @@ interface AdminGalleryItem {
   publishedAt: string | null;
   takedownAt: string | null;
   takedownReason: string | null;
+  /** 到期自动下架的时刻；为 null 表示不是自动下架的 */
+  autoRetiredAt: string | null;
 }
 
 type Status = "published" | "removed" | "all";
@@ -53,6 +55,9 @@ export default function AdminGalleryTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<AdminGalleryItem | null>(null);
+  const [retentionDays, setRetentionDays] = useState<string>("0");
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [retentionNote, setRetentionNote] = useState("");
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   /** 请求序号：搜索时输入很快，防止旧响应覆盖新结果 */
   const seqRef = useRef(0);
@@ -89,6 +94,36 @@ export default function AdminGalleryTab() {
     void load(status, query, null);
   }, [load, status, query]);
 
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await apiJson<{ galleryRetentionDays?: number }>(
+          "/api/admin/site-settings",
+        );
+        setRetentionDays(String(data.galleryRetentionDays ?? 0));
+      } catch {
+        // 读不到就保持 0，不影响审核列表
+      }
+    })();
+  }, []);
+
+  async function saveRetention() {
+    setSavingRetention(true);
+    setRetentionNote("");
+    try {
+      const data = await apiJson<{ galleryRetentionDays?: number }>(
+        "/api/admin/site-settings",
+        { method: "PUT", ...jsonBody({ galleryRetentionDays: retentionDays }) },
+      );
+      setRetentionDays(String(data.galleryRetentionDays ?? 0));
+      setRetentionNote("已保存");
+    } catch (cause) {
+      setRetentionNote(cause instanceof Error ? cause.message : "保存失败");
+    } finally {
+      setSavingRetention(false);
+    }
+  }
+
   async function restore(item: AdminGalleryItem) {
     setError("");
     try {
@@ -119,6 +154,39 @@ export default function AdminGalleryTab() {
         </span>
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-[11.5px]">
+        <span style={{ color: "var(--text-muted)" }}>画廊作品自动下架</span>
+        <input
+          className="rd-input"
+          type="number"
+          min={0}
+          max={3650}
+          value={retentionDays}
+          aria-label="画廊作品保留天数"
+          style={{ width: 88 }}
+          onChange={(event) => setRetentionDays(event.target.value)}
+        />
+        <span style={{ color: "var(--text-muted)" }}>
+          天（0 = 关闭）。到期只从画廊下架，作者图库与点赞保留；删除仍由你手动操作。
+        </span>
+        <button
+          type="button"
+          className="rd-bb is-visible"
+          disabled={savingRetention}
+          onClick={() => void saveRetention()}
+        >
+          {savingRetention ? "保存中…" : "保存"}
+        </button>
+        {retentionNote && (
+          <span
+            style={{
+              color: retentionNote === "已保存" ? "var(--success)" : "var(--danger)",
+            }}
+          >
+            {retentionNote}
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <div className="rd-seg" role="group" aria-label="画廊状态筛选">
           {STATUS_OPTIONS.map(([value, label]) => (
@@ -226,9 +294,13 @@ export default function AdminGalleryTab() {
                     已下架 {formatTime(item.takedownAt)}
                     {item.takedownReason ? `：${item.takedownReason}` : ""}
                   </span>
+                ) : item.autoRetiredAt ? (
+                  <span style={{ color: "var(--text-muted)" }}>
+                    到期自动下架 {formatTime(item.autoRetiredAt)}
+                  </span>
                 ) : null}
                 <div className="flex gap-2 pt-1">
-                  {item.takedownAt ? (
+                  {item.takedownAt || item.autoRetiredAt ? (
                     <button
                       type="button"
                       className="rd-bb is-visible"
