@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { imageGenerations, users } from "@/db/schema";
+import { galleryLikes, imageGenerations, users } from "@/db/schema";
 import { ApiError } from "@/server/http";
 import { protectedImageUrl } from "@/server/services/private-images";
 
@@ -64,6 +64,10 @@ export interface GalleryItem {
   publishedAt: string;
   takedownAt: string | null;
   takedownReason: string | null;
+  /** 全站点赞总数（所有人） */
+  likeCount: number;
+  /** 当前请求者是否点过赞 */
+  liked: boolean;
 }
 
 /**
@@ -76,10 +80,14 @@ export async function listGalleryPage(input: {
   cursor: GalleryCursor | null;
   query?: string;
   status?: "published" | "removed" | "all";
+  /** 当前请求者 id，用于算「我是否点过赞」 */
+  viewerId: string;
 }): Promise<{ items: GalleryItem[]; nextCursor: string | null }> {
   const status = input.status ?? "published";
   const term = (input.query ?? "").trim();
   const searchTerm = sql.param(term);
+  // viewerId 一律走参数占位，绝不拼进 SQL 文本
+  const viewerParam = sql.param(input.viewerId);
 
   const conditions = [
     isNotNull(imageGenerations.publishedAt),
@@ -115,6 +123,12 @@ export async function listGalleryPage(input: {
       takedownReason: imageGenerations.takedownReason,
       authorId: users.id,
       authorName: users.username,
+      // 相关子查询：不加 join、不动 orderBy/limit，键集分页行为保持不变
+      likeCount: sql<number>`(select count(*) from ${galleryLikes}
+          where ${galleryLikes.imageId} = ${imageGenerations.id})`.mapWith(Number),
+      liked: sql<boolean>`exists (select 1 from ${galleryLikes}
+          where ${galleryLikes.imageId} = ${imageGenerations.id}
+            and ${galleryLikes.userId} = ${viewerParam})`,
     })
     .from(imageGenerations)
     .innerJoin(users, eq(users.id, imageGenerations.userId))
@@ -136,6 +150,8 @@ export async function listGalleryPage(input: {
       publishedAt: row.publishedAt.toISOString(),
       takedownAt: row.takedownAt?.toISOString() ?? null,
       takedownReason: row.takedownReason,
+      likeCount: row.likeCount,
+      liked: row.liked,
     }];
   });
 

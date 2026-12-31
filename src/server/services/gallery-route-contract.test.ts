@@ -52,6 +52,36 @@ test("gallery routes exist and are authenticated", () => {
   assert.match(readFileSync("src/app/api/admin/gallery/takedown/route.ts", "utf8"), /requireActiveAdmin\(req\)/);
 });
 
+test("gallery listings aggregate likes for the requesting viewer", () => {
+  const userRoute = readFileSync("src/app/api/gallery/route.ts", "utf8");
+  const adminRoute = readFileSync("src/app/api/admin/gallery/route.ts", "utf8");
+
+  // 两个列表都必须把「当前请求者」传下去，否则 liked 永远是 false
+  assert.match(userRoute, /const user = await requireActiveUser\(req\)/);
+  assert.match(userRoute, /listGalleryPage\(\{[^}]*viewerId: user\.userId/);
+  assert.match(adminRoute, /const admin = await requireActiveAdmin\(req\)/);
+  assert.match(adminRoute, /listGalleryPage\(\{[^}]*viewerId: admin\.userId/);
+
+  const query = readFileSync("src/server/services/gallery-query.ts", "utf8");
+
+  // GalleryItem 暴露点赞总数与「我是否赞过」
+  assert.match(query, /likeCount: number;/);
+  assert.match(query, /liked: boolean;/);
+
+  // 只加相关子查询，不加 join / group by，键集分页与排序保持不变
+  assert.match(query, /\(select count\(\*\) from/);
+  assert.match(query, /\.mapWith\(Number\)/);
+  assert.match(query, /exists \(select 1 from/);
+  assert.doesNotMatch(query, /\bgroup by\b/i);
+  assert.doesNotMatch(query, /\bhaving\b/i);
+
+  // viewerId 必须走 sql.param 绑定，禁止拼进 SQL 文本
+  assert.match(query, /const viewerParam = sql\.param\(input\.viewerId\)/);
+  assert.match(query, /\$\{galleryLikes\.userId\} = \$\{viewerParam\}/);
+  assert.doesNotMatch(query, /\$\{input\.viewerId\}/);
+  assert.doesNotMatch(query, /`[^`]*\$\{input\.viewerId\}[^`]*`/);
+});
+
 test("moderation action must be explicit instead of defaulting to takedown", () => {
   const route = readFileSync(
     "src/app/api/admin/gallery/takedown/route.ts",

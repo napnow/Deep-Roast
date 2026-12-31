@@ -8,7 +8,7 @@ import {
 
 // GET /api/admin/gallery — 管理员审核列表（含已下架）
 export const GET = handleRoute(async (req) => {
-  await requireActiveAdmin(req);
+  const admin = await requireActiveAdmin(req);
   const params = new URL(req.url).searchParams;
   const rawStatus = params.get("status") ?? "published";
   const status =
@@ -17,5 +17,14 @@ export const GET = handleRoute(async (req) => {
   const cursor = decodeGalleryCursor(params.get("cursor"));
   // 搜索词截断，避免超长 LIKE 模式
   const query = (params.get("q") ?? "").slice(0, 120);
-  return jsonOk(await listGalleryPage({ limit, cursor, query, status }));
+  return jsonOk(
+    await listGalleryPage({
+      limit,
+      cursor,
+      query,
+      status,
+      // 后台列表同样按「管理员自己」视角算点赞状态
+      viewerId: admin.userId,
+    }),
+  );
 });
