@@ -1356,11 +1356,17 @@ export async function runImageEditTasks(opts: {
   };
 }
 
-export async function listImageHistory(userId: string, limit = 50, offset = 0, query = "") {
+export async function listImageHistory(
+  userId: string,
+  limit = 50,
+  offset = 0,
+  query = "",
+  publishedOnly = false,
+) {
   const rows = await db
     .select()
     .from(imageGenerations)
-    .where(buildImageHistorySearchFilter(userId, query))
+    .where(buildImageHistorySearchFilter(userId, query, publishedOnly))
     .orderBy(desc(imageGenerations.createdAt), desc(imageGenerations.id))
     .offset(offset)
     .limit(limit);

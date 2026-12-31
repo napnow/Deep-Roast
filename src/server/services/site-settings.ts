@@ -8,6 +8,8 @@ import { parseCheckinReward } from "./checkin-settings-input";
 import { parseSignupBonusCredits } from "./signup-bonus-settings-input";
 import type { RepeatRegistrationSettingsPatch } from "./repeat-registration-settings-input";
 import type { RegistrationBenefitSettings } from "./registration-benefits";
+import { parseGalleryRetentionDays } from "./gallery-retention-input";
+import { resetRetentionSweepClock } from "./gallery-retention-clock";
 import { removeSiteAsset, saveSiteAsset } from "./site-assets";
 
 async function ensureRow() {
@@ -33,6 +35,7 @@ function mapSettings(row: typeof siteSettings.$inferSelect) {
     donationEnabled: (row.donationEnabled ?? 1) !== 0,
     donationImagePath: row.donationImagePath ?? "",
     donationText: row.donationText ?? "",
+    galleryRetentionDays: row.galleryRetentionDays ?? 0,
     invitationEnabled: (row.invitationEnabled ?? 1) !== 0,
     invitationReward: row.invitationReward ?? 200,
     invitationInviteeReward: row.invitationInviteeReward ?? 50,
@@ -56,6 +59,25 @@ export async function getSiteSettings() {
 export async function isRegistrationEnabled(): Promise<boolean> {
   const s = await getSiteSettings();
   return s.registrationEnabled;
+}
+
+/** 画廊作品保留天数；0 表示关闭自动下架 */
+export async function getGalleryRetentionDays(): Promise<number> {
+  const settings = await getSiteSettings();
+  return settings.galleryRetentionDays;
+}
+
+export async function setGalleryRetentionDays(value: unknown) {
+  const days = parseGalleryRetentionDays(value);
+  await ensureRow();
+  const [row] = await db
+    .update(siteSettings)
+    .set({ galleryRetentionDays: days, updatedAt: new Date() })
+    .where(eq(siteSettings.id, 1))
+    .returning();
+  // 刚改完天数就允许下一轮扫描，管理员不用等到节流窗口结束
+  resetRetentionSweepClock();
+  return mapSettings(row!);
 }
 
 export async function getCheckinReward(): Promise<number> {

@@ -29,6 +29,7 @@ import {
 import { isLocalMobilePreview } from "@/lib/local-preview";
 import RedesignTopbar, { type RedesignNav } from "@/components/Redesign/RedesignTopbar";
 import RedesignStudio from "@/components/Redesign/RedesignStudio";
+import ShowcaseView from "@/components/Showcase/ShowcaseView";
 import type { RedesignView } from "@/components/Redesign/redesign-ui";
 
 const WORKSPACE_STORAGE_KEY = "deep-roast-workspace";
@@ -48,6 +49,12 @@ export default function Home() {
   const [donationEnabled, setDonationEnabled] = useState(false);
   const [donationOpen, setDonationOpen] = useState(false);
   const [rdView, setRdView] = useState<RedesignView>("create");
+  // 画廊是独立视图，不能塞进 RedesignView：那个联合类型会流进 RedesignStudio 的
+  // `view === "gallery" ? renderGallery() : renderCreate()`，showcase 会被误渲染成创作页。
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  // 画廊首次打开才挂载：它的首屏会请求 /api/gallery，没必要让每个进首页的人都拉一次。
+  // 一旦挂过就不再卸载，切走再切回时滚动位置与已加载分页都还在。
+  const [showcaseMounted, setShowcaseMounted] = useState(false);
   const mobileViewport = useMobileViewport();
 
   // The existing development-only preview identity gets an isolated demo image.
@@ -261,6 +268,7 @@ export default function Home() {
 
   const handleSelectImageTab = useCallback(
     (tab: MobileImageTab) => {
+      setShowcaseOpen(false);
       setActiveMode("image");
       setMobileTab(tab);
       setRdView(tab === "gallery" ? "gallery" : "create");
@@ -301,9 +309,18 @@ export default function Home() {
         handleSwitchChat();
         return;
       }
+      if (workspace === "showcase") {
+        setShowcaseOpen(true);
+        setShowcaseMounted(true);
+        setActiveMode("image");
+        setDrawerOpen(false);
+        setChatSidebarOpen(false);
+        return;
+      }
+      setShowcaseOpen(false);
       handleSelectImageTab(workspace);
     },
-    [handleSelectImageTab, handleSwitchChat],
+    [handleSelectImageTab, handleSwitchChat, setActiveMode],
   );
 
   const handleRedesignNav = (nav: RedesignNav) => {
@@ -312,9 +329,17 @@ export default function Home() {
       return;
     }
     if (nav === "chat") {
+      setShowcaseOpen(false);
       handleModeChange("chat");
       return;
     }
+    if (nav === "showcase") {
+      setShowcaseOpen(true);
+      setShowcaseMounted(true);
+      handleModeChange("image");
+      return;
+    }
+    setShowcaseOpen(false);
     setMobileTab(nav === "gallery" ? "gallery" : "generate");
     setRdView(nav);
     handleModeChange("image");
@@ -322,7 +347,7 @@ export default function Home() {
 
   const header = (
     <RedesignTopbar
-      active={activeMode === "chat" ? "chat" : rdView}
+      active={showcaseOpen ? "showcase" : activeMode === "chat" ? "chat" : rdView}
       onSelect={handleRedesignNav}
       username={user?.username || ""}
       role={role}
@@ -369,12 +394,21 @@ export default function Home() {
 
         <div className="workspace-stage">
           <section
+            className={`workspace-view ${showcaseOpen ? "is-active" : ""}`}
+            aria-label="画廊"
+            aria-hidden={!showcaseOpen}
+            inert={!showcaseOpen}
+          >
+            {showcaseMounted && <ShowcaseView isAdmin={isAdmin} active={showcaseOpen} />}
+          </section>
+
+          <section
             className={`workspace-view ${
-              activeMode === "image" ? "is-active" : ""
+              activeMode === "image" && !showcaseOpen ? "is-active" : ""
             }`}
             aria-label="生图工作区"
-            aria-hidden={activeMode !== "image"}
-            inert={activeMode !== "image"}
+            aria-hidden={activeMode !== "image" || showcaseOpen}
+            inert={activeMode !== "image" || showcaseOpen}
           >
             {mobileTab === "announcements" ? (
               <AnnouncementTab />
@@ -401,6 +435,7 @@ export default function Home() {
                   setMobileTab("generate");
                   setRdView("create");
                 }}
+                onHistoryChanged={actions.loadImageHistory}
               />
             )}
           </section>
@@ -435,7 +470,7 @@ export default function Home() {
         </div>
 
         <MobileWorkspaceNav
-          activeWorkspace={mobilePrimaryWorkspace}
+          activeWorkspace={showcaseOpen ? "showcase" : mobilePrimaryWorkspace}
           onSelect={handleSelectMobileWorkspace}
           hidden={mobileViewport.keyboardOpen}
         />

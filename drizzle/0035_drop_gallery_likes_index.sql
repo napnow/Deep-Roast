@@ -1,0 +1,1 @@
+DROP INDEX "gallery_likes_image_idx";

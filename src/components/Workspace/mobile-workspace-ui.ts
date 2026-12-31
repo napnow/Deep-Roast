@@ -5,6 +5,7 @@ export type MobilePrimaryWorkspace =
   | "generate"
   | "chat"
   | "gallery"
+  | "showcase"
   | "account";
 
 export const MOBILE_PRIMARY_WORKSPACES: ReadonlyArray<{
@@ -14,6 +15,7 @@ export const MOBILE_PRIMARY_WORKSPACES: ReadonlyArray<{
   { id: "generate", label: "生图" },
   { id: "chat", label: "对话" },
   { id: "gallery", label: "作品" },
+  { id: "showcase", label: "画廊" },
   { id: "account", label: "我的" },
 ];
 

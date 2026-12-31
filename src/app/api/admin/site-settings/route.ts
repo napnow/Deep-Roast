@@ -10,6 +10,7 @@ import {
   setRegistrationIpLimitEnabled,
   setRegistrationEnabled,
   setCheckinReward,
+  setGalleryRetentionDays,
   setSignupBonusCredits,
   updateRepeatRegistrationSettings,
   updateAdminContactText,
@@ -19,6 +20,7 @@ import { parseInvitationSettingsPatch } from "@/server/services/invitation-setti
 import { parseCheckinSettingsPatch } from "@/server/services/checkin-settings-input";
 import { parseSignupBonusSettingsPatch } from "@/server/services/signup-bonus-settings-input";
 import { parseRepeatRegistrationSettingsPatch } from "@/server/services/repeat-registration-settings-input";
+import { parseGalleryRetentionPatch } from "@/server/services/gallery-retention-input";
 
 export const GET = handleRoute(async (req) => {
   await requireActiveAdmin(req);
@@ -46,12 +48,16 @@ export const PUT = handleRoute(async (req) => {
     repeatRegistrationSignupBonus?: number | string;
     repeatRegistrationCheckinReward?: number | string;
     repeatRegistrationInvitationReward?: number | string;
+    galleryRetentionDays?: number | string;
   }>(req);
 
   const invitationPatch = parseInvitationSettingsPatch(body);
   const checkinPatch = parseCheckinSettingsPatch(body);
   const signupBonusPatch = parseSignupBonusSettingsPatch(body);
   const repeatRegistrationPatch = parseRepeatRegistrationSettingsPatch(body);
+  const galleryRetentionPatch = parseGalleryRetentionPatch(body) as {
+    galleryRetentionDays?: number;
+  };
 
   if (body.clearImage === true) {
     await clearAdminContactImage();
@@ -82,6 +88,9 @@ export const PUT = handleRoute(async (req) => {
   }
   if (Object.keys(repeatRegistrationPatch).length > 0) {
     await updateRepeatRegistrationSettings(repeatRegistrationPatch);
+  }
+  if (galleryRetentionPatch.galleryRetentionDays !== undefined) {
+    await setGalleryRetentionDays(galleryRetentionPatch.galleryRetentionDays);
   }
   if (typeof body.donationText === "string") {
     await updateDonationText(body.donationText);

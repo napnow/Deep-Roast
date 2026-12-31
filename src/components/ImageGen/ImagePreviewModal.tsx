@@ -10,6 +10,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
 import { AppIcon } from "@/components/ui/icons";
 import SmartResultImage from "./SmartResultImage";
+import PublishToGalleryButton from "./PublishToGalleryButton";
 
 interface ImagePreviewModalProps {
   image: ImageRecord | null;
@@ -205,6 +206,8 @@ export default function ImagePreviewModal({
               删除
             </button>
           </div>
+          {/* 发布成功后保持弹窗打开：用户通常会接着下载或复制提示词 */}
+          <PublishToGalleryButton image={image} />
         </div>
 
         <ConfirmDialog

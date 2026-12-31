@@ -151,6 +151,42 @@ export function geminiPolicyError(
   return null;
 }
 
+/**
+ * 上游 error 里少数可归因的环节问题，翻译成用户能读懂的中文。
+ * 未命中时保留通用文案，避免把上游实现细节直接漏给前端。
+ */
+const UPSTREAM_CAUSE_MESSAGES: Array<{ pattern: RegExp; message: string }> = [
+  {
+    pattern: /Failed to obtain reCAPTCHA token/i,
+    message: "上游打码服务暂时不可用，请稍后重试；持续失败请联系管理员",
+  },
+  {
+    pattern: /BrowserContext\.new_page|Target closed|Browser has been closed/i,
+    message: "上游浏览器实例已失效，请稍后重试；持续失败请联系管理员",
+  },
+  {
+    pattern: /timed?\s?out|deadline exceeded/i,
+    message: "上游生成超时，请稍后重试",
+  },
+];
+
+/** 把上游 error 转成 ApiError：细节只进服务端日志，前端只拿到文案。 */
+function buildUpstreamImageError(
+  rawError: unknown,
+  mode: "generate" | "edit",
+): ApiError {
+  const detail = errorDetailText(rawError).trim().slice(0, 300);
+  if (detail) {
+    console.error(`[gemini-image] 上游生成失败 (${mode}): ${detail}`);
+  }
+  const cause = UPSTREAM_CAUSE_MESSAGES.find(({ pattern }) => pattern.test(detail));
+  return new ApiError(
+    cause?.message ?? "上游图片服务请求失败",
+    502,
+    "UPSTREAM_IMAGE_ERROR",
+  );
+}
+
 function extractGeminiStreamError(
   value: unknown,
   mode: "generate" | "edit",
@@ -159,7 +195,7 @@ function extractGeminiStreamError(
   if (policy) return policy;
   const rawError = (value as { error?: unknown })?.error;
   if (rawError !== undefined && rawError !== null) {
-    return new ApiError("上游图片服务请求失败", 502, "UPSTREAM_IMAGE_ERROR");
+    return buildUpstreamImageError(rawError, mode);
   }
   return null;
 }

@@ -44,6 +44,10 @@ export interface ImageRecord {
   sourceMode?: "text" | "edit" | "unknown";
   sourceImageId?: string | null;
   versionGroupId?: string | null;
+  /** 画廊发布时刻；null/undefined = 未发布 */
+  publishedAt?: string | null;
+  takedownAt?: string | null;
+  takedownReason?: string | null;
 }
 
 // ── Credits types ──
@@ -232,6 +236,8 @@ export interface ImageCleanupPreview {
   imageCount: number;
   artifactCount: number;
   estimatedBytes: number;
+  /** 已发布到画廊、本次清理会保留的作品数量 */
+  publishedCount: number;
 }
 
 export interface ImageCleanupResult extends ImageCleanupPreview {

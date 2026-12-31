@@ -26,12 +26,18 @@ test("desktop chat menu continues to open the existing chat sidebar", () => {
 
 test("redesign navigation keeps mobile tabs aligned and preserves announcements", () => {
   const source = readFileSync("src/app/page.tsx", "utf8");
+  // 画廊是页面级独立状态：顶栏「画廊」只置 showcaseOpen，不能流进 RedesignView
+  assert.match(
+    source,
+    /if \(nav === "showcase"\) \{\s*setShowcaseOpen\(true\);/,
+  );
+  assert.match(source, /if \(workspace === "showcase"\) \{\s*setShowcaseOpen\(true\);/);
   assert.match(source, /setMobileTab\(nav === "gallery" \? "gallery" : "generate"\)/);
   assert.match(source, /AnnouncementTab/);
   assert.match(source, /mobileTab === "announcements"/);
 });
 
-test("mobile workspace shell keeps four equal touch targets", () => {
+test("mobile workspace shell keeps five equal touch targets", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   const header = readFileSync("src/components/Header.tsx", "utf8");
   const nav = readFileSync(
@@ -43,7 +49,7 @@ test("mobile workspace shell keeps four equal touch targets", () => {
     "utf8",
   );
   assert.match(css, /\.mobile-workspace-nav/);
-  assert.match(css, /grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(css, /grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\)/);
   assert.match(
     css,
     /\.mobile-workspace-nav\s*\{\s*width: 100vw;\s*max-width: 100vw;/,

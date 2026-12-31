@@ -54,6 +54,13 @@ CREATE TABLE "credit_transactions" (
 	"created_at" timestamp DEFAULT now()
 );
 
+CREATE TABLE "gallery_likes" (
+	"image_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	CONSTRAINT "gallery_likes_image_id_user_id_pk" PRIMARY KEY("image_id","user_id")
+);
+
 CREATE TABLE "image_canvas_layouts" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"revision" integer DEFAULT 1 NOT NULL,
@@ -77,6 +84,11 @@ CREATE TABLE "image_generations" (
 	"user_id" uuid NOT NULL,
 	"size" text DEFAULT '1024x1024' NOT NULL,
 	"created_at" timestamp DEFAULT now(),
+	"published_at" timestamp,
+	"takedown_at" timestamp,
+	"takedown_by" uuid,
+	"takedown_reason" text,
+	"auto_retired_at" timestamp,
 	CONSTRAINT "image_generations_source_not_self" CHECK ("image_generations"."source_image_id" is null or "image_generations"."source_image_id" <> "image_generations"."id"),
 	CONSTRAINT "image_generations_source_mode_valid" CHECK ("image_generations"."source_mode" is null or "image_generations"."source_mode" in ('text', 'edit'))
 );
@@ -191,11 +203,13 @@ CREATE TABLE "site_settings" (
 	"donation_enabled" integer DEFAULT 1 NOT NULL,
 	"donation_image_path" text DEFAULT '' NOT NULL,
 	"donation_text" text DEFAULT '' NOT NULL,
+	"gallery_retention_days" integer DEFAULT 0 NOT NULL,
 	"invitation_enabled" integer DEFAULT 1 NOT NULL,
 	"invitation_reward" integer DEFAULT 200 NOT NULL,
 	"invitation_invitee_reward" integer DEFAULT 50 NOT NULL,
 	"updated_at" timestamp DEFAULT now(),
 	CONSTRAINT "site_settings_single_row" CHECK ("site_settings"."id" = 1),
+	CONSTRAINT "site_settings_gallery_retention_days_range" CHECK ("site_settings"."gallery_retention_days" >= 0 and "site_settings"."gallery_retention_days" <= 3650),
 	CONSTRAINT "site_settings_signup_bonus_credits_non_negative" CHECK ("site_settings"."signup_bonus_credits" >= 0),
 	CONSTRAINT "site_settings_invitation_reward_non_negative" CHECK ("site_settings"."invitation_reward" >= 0),
 	CONSTRAINT "site_settings_invitation_invitee_reward_non_negative" CHECK ("site_settings"."invitation_invitee_reward" >= 0),
@@ -256,8 +270,11 @@ ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_user_id_users_id_fk" FOREIGN KEY
 ALTER TABLE "cards" ADD CONSTRAINT "cards_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "credit_transactions" ADD CONSTRAINT "credit_transactions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "gallery_likes" ADD CONSTRAINT "gallery_likes_image_id_image_generations_id_fk" FOREIGN KEY ("image_id") REFERENCES "public"."image_generations"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "gallery_likes" ADD CONSTRAINT "gallery_likes_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "image_canvas_layouts" ADD CONSTRAINT "image_canvas_layouts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "image_generations" ADD CONSTRAINT "image_generations_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "image_generations" ADD CONSTRAINT "image_generations_takedown_by_users_id_fk" FOREIGN KEY ("takedown_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "llm_channel_models" ADD CONSTRAINT "llm_channel_models_channel_id_llm_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."llm_channels"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "messages" ADD CONSTRAINT "messages_conversation_id_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "request_idempotency" ADD CONSTRAINT "request_idempotency_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
@@ -268,6 +285,7 @@ CREATE INDEX "conversations_user_updated_idx" ON "conversations" USING btree ("u
 CREATE INDEX "credit_transactions_user_created_idx" ON "credit_transactions" USING btree ("user_id","created_at");
 CREATE UNIQUE INDEX "credit_transactions_reservation_id_unique" ON "credit_transactions" USING btree ("reservation_id");
 CREATE INDEX "image_generations_user_created_idx" ON "image_generations" USING btree ("user_id","created_at");
+CREATE INDEX "image_generations_published_idx" ON "image_generations" USING btree ("published_at","id") WHERE "image_generations"."published_at" is not null;
 CREATE INDEX "image_generations_user_version_group_idx" ON "image_generations" USING btree ("user_id",coalesce("version_group_id", "id"),coalesce("created_at", timestamp '1970-01-01 00:00:00') desc,"id" desc);
 CREATE UNIQUE INDEX "llm_channel_models_channel_kind_model_unique" ON "llm_channel_models" USING btree ("channel_id","kind","model_id");
 CREATE UNIQUE INDEX "llm_channel_models_default_kind_model_unique" ON "llm_channel_models" USING btree ("kind","model_id") WHERE "llm_channel_models"."is_default" = 1;

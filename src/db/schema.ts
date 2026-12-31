@@ -10,6 +10,7 @@ import {
   jsonb,
   uniqueIndex,
   index,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import type { MessageMetadata } from "@/types";
 
@@ -185,6 +186,10 @@ export const siteSettings = pgTable(
     donationImagePath: text("donation_image_path").notNull().default(""),
     /** 打赏弹窗展示的自定义文案，空则显示默认文案 */
     donationText: text("donation_text").notNull().default(""),
+    /** 画廊作品保留天数：到期自动从画廊下架（0=关闭）；图片本身保留在作者图库 */
+    galleryRetentionDays: integer("gallery_retention_days")
+      .notNull()
+      .default(0),
     /** 邀请功能开关（1=开 0=关） */
     invitationEnabled: integer("invitation_enabled").notNull().default(1),
     /** 每次成功邀请奖励积分，允许为 0 */
@@ -197,6 +202,10 @@ export const siteSettings = pgTable(
   },
   (table) => ({
     singleRowCheck: check("site_settings_single_row", sql`${table.id} = 1`),
+    galleryRetentionDaysRange: check(
+      "site_settings_gallery_retention_days_range",
+      sql`${table.galleryRetentionDays} >= 0 and ${table.galleryRetentionDays} <= 3650`,
+    ),
     signupBonusCreditsNonNegative: check(
       "site_settings_signup_bonus_credits_non_negative",
       sql`${table.signupBonusCredits} >= 0`,
@@ -383,11 +392,24 @@ export const imageGenerations = pgTable("image_generations", {
     .references(() => users.id, { onDelete: "cascade" }),
   size: text("size").notNull().default("1024x1024"),
   createdAt: timestamp("created_at").defaultNow(),
+  /** 画廊：作者手动发布的时刻；null = 未发布 */
+  publishedAt: timestamp("published_at"),
+  /** 管理员下架时刻；与 publishedAt 组合表达状态 */
+  takedownAt: timestamp("takedown_at"),
+  takedownBy: uuid("takedown_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  takedownReason: text("takedown_reason"),
+  /** 到期自动下架的时刻；与 takedown_at 区分（后者是人工下架，带审核锁） */
+  autoRetiredAt: timestamp("auto_retired_at"),
 }, (table) => ({
   userCreatedIdx: index("image_generations_user_created_idx").on(
     table.userId,
     table.createdAt,
   ),
+  publishedIdx: index("image_generations_published_idx")
+    .on(table.publishedAt, table.id)
+    .where(sql`${table.publishedAt} is not null`),
   userVersionGroupIdx: index("image_generations_user_version_group_idx").on(
     table.userId,
     sql`coalesce(${table.versionGroupId}, ${table.id})`,
@@ -531,3 +553,17 @@ export const cards = pgTable("cards", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+// 画廊点赞：主键天然防重复，图片或用户删除时级联清掉
+export const galleryLikes = pgTable("gallery_likes", {
+  imageId: uuid("image_id")
+    .notNull()
+    .references(() => imageGenerations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  // 主键 (image_id, user_id) 的前缀已经覆盖「按图片统计/按人查」的查询，不再单建 image_id 索引
+  pk: primaryKey({ columns: [table.imageId, table.userId] }),
+}));

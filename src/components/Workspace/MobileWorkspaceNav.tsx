@@ -16,6 +16,7 @@ const WORKSPACE_ICONS: Record<MobilePrimaryWorkspace, AppIconName> = {
   generate: "image",
   chat: "chat",
   gallery: "gallery",
+  showcase: "sparkles",
   account: "user",
 };
 

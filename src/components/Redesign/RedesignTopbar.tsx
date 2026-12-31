@@ -4,13 +4,19 @@
 import UserMenu from "@/components/Header/UserMenu";
 import AnnouncementBell from "@/components/Header/AnnouncementBell";
 
-export type RedesignNav = "create" | "chat" | "canvas" | "gallery";
+export type RedesignNav =
+  | "create"
+  | "chat"
+  | "canvas"
+  | "gallery"
+  | "showcase";
 
 const NAV: ReadonlyArray<{ id: RedesignNav; label: string }> = [
   { id: "create", label: "创作" },
   { id: "chat", label: "对话" },
   { id: "canvas", label: "画布" },
   { id: "gallery", label: "图库" },
+  { id: "showcase", label: "画廊" },
 ];
 
 interface RedesignTopbarProps {

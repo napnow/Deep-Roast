@@ -143,6 +143,11 @@
 .rd-lb-close{position:absolute;top:12px;right:12px;z-index:3;width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:rgba(24,21,18,.68) !important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff !important;box-shadow:0 2px 10px rgba(0,0,0,.24),inset 0 0 0 1px rgba(255,255,255,.16);transition:background .18s,transform .15s}
 .rd-lb-close:hover{background:rgba(24,21,18,.88) !important;transform:scale(1.04)}
 @media (pointer:coarse){.rd-lb-close::after{content:"";position:absolute;inset:-5px}}
+.rd-lb-nav{position:absolute;top:50%;z-index:2;display:grid;place-items:center;width:36px;height:36px;margin-top:-18px;border-radius:999px;background:color-mix(in srgb,var(--bg-surface) 86%,transparent);border:1px solid var(--border);box-shadow:var(--shadow-sm);color:var(--text-secondary);transition:background var(--duration-fast) ease,color var(--duration-fast) ease}
+.rd-lb-nav:hover{background:var(--bg-surface);color:var(--text-primary)}
+.rd-lb-nav.is-prev{left:10px}
+.rd-lb-nav.is-next{right:10px}
+@media (max-width:767px){.rd-lb-nav{width:32px;height:32px;margin-top:-16px}}
 .rd-lb-media{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-canvas);overflow:hidden}
 .rd-lightbox img{display:block;flex:0 1 auto;min-height:0;max-width:100%;max-height:min(62vh,calc(100vh - 260px));max-height:min(62dvh,calc(100dvh - 260px));width:auto;height:auto;object-fit:contain;background:var(--bg-canvas)}
 .rd-lightbox figcaption{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:14px 20px 16px;border-top:1px solid var(--border);background:var(--bg-surface);overflow:hidden}
@@ -225,6 +230,9 @@
 
 @keyframes rd-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes rd-fade{from{opacity:0}to{opacity:1}}
+
+/* 5 段顶栏在平板宽度挤压时为窄屏留出空间（不与 max-width:767px 的隐藏规则重叠）。 */
+@media (min-width:768px) and (max-width:1180px){.rd-nav button{padding:6px 12px}}
 
 /* ---------- 窄屏 ---------- */
 @media (max-width:767px){
@@ -389,3 +397,38 @@
   .rd-composer__rail{background:var(--border-strong)}
   .rd-compact-params.is-mode-active{border-color:var(--border-strong) !important}
 }
+
+.rd-card-badge{position:absolute;top:8px;left:8px;z-index:1;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:650;line-height:1.6;background:var(--bg-elevated);border:1px solid var(--border-strong);box-shadow:var(--shadow-sm)}
+
+/* 画廊：卡片内提示词渐变条、坏图占位、管理员下架按钮 */
+.rd-card.is-showcase{position:relative}
+.rd-showcase-img{display:block;width:100%;height:auto;object-fit:cover;background:var(--bg-canvas)}
+.rd-showcase-caption{position:absolute;inset:auto 0 0;margin:0;display:flex;flex-direction:column;gap:2px;padding:22px 12px 10px;background:linear-gradient(to top,rgba(16,14,12,.78),transparent);color:#f5e6d3;font-size:11.5px;line-height:1.35}
+.rd-showcase-caption span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-showcase-caption small{font-size:10.5px;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-showcase-missing{display:grid;place-items:center;min-height:120px;margin:0;font-size:11.5px;color:var(--text-muted);background:var(--bg-canvas)}
+.rd-showcase-takedown{position:absolute;top:8px;right:8px;opacity:0;transition:opacity var(--duration-fast) ease}
+.rd-card.is-showcase:hover .rd-showcase-takedown,.rd-card.is-showcase:focus-within .rd-showcase-takedown{opacity:1}
+@media (hover:none){.rd-showcase-caption small{opacity:.85}.rd-showcase-takedown{opacity:1}}
+/* 窄屏卡片只有 140px 宽，浮按钮会盖掉半个画面：手机上改为在大图里下架 */
+@media (max-width:640px){.rd-showcase-takedown{display:none}}
+@media (prefers-reduced-motion:reduce){.rd-showcase-takedown{transition:none}}
+.showcase-view{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:28px 28px 48px;box-sizing:border-box}
+@media (max-width:767px){.showcase-view{padding:18px 14px 32px}}
+
+/* 画廊点赞：卡片右下角常驻按钮（0 也显示，避免布局跳动）+ 大图里的同名按钮 */
+.rd-showcase-like{position:absolute;right:8px;bottom:8px;z-index:2;display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-strong);box-shadow:var(--shadow-sm);color:var(--text-muted);font-family:var(--rd-mono);font-size:11.5px;line-height:1;font-variant-numeric:tabular-nums;cursor:pointer;transition:color var(--duration-fast) ease,border-color var(--duration-fast) ease,transform var(--duration-fast) ease}
+.rd-showcase-like span{font-variant-numeric:tabular-nums}
+.rd-showcase-like.is-liked{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,var(--border-strong))}
+.rd-showcase-like.is-liked svg path{fill:currentColor}
+.rd-showcase-like:hover{color:var(--accent)}
+.rd-showcase-like:active{transform:scale(.94)}
+.rd-showcase-like:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rd-showcase-like[aria-busy="true"]{opacity:.6;cursor:progress}
+/* 提示词渐变条给右下角的点赞按钮让出位置，避免压住作者行 */
+.rd-card.is-showcase .rd-showcase-caption{padding-right:66px}
+.rd-lb-actions .rd-bb.is-liked{color:var(--accent) !important;border-color:color-mix(in srgb,var(--accent) 42%,var(--border-strong)) !important}
+.rd-lb-actions .rd-bb.is-liked svg path{fill:currentColor}
+@media (prefers-reduced-motion:reduce){.rd-showcase-like{transition:none}}
+/* 触屏上点赞按钮给到 30px 高；必须放在基础规则之后才能覆盖 min-height */
+@media (max-width:640px){.rd-showcase-like{min-height:30px;padding:0 10px}}
