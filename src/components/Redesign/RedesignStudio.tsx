@@ -11,6 +11,7 @@ import { useDeepRoastStore } from "@/lib/store";
 import { useConfirm } from "@/components/ConfirmProvider";
 import Lightbox from "@/components/ui/Lightbox";
 import { AppIcon } from "@/components/ui/icons";
+import PublishToGalleryButton from "@/components/ImageGen/PublishToGalleryButton";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
 import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
 import {
@@ -193,6 +194,8 @@ export interface RedesignStudioProps {
   onEditImageBatch: (request: ImageEditRequest, size: string, count: number) => void;
   /** 从图库「继续修改」时切回创作页 */
   onShowCreate: () => void;
+  /** 发布/撤回后刷新图库数据，让角标与「只看已发布」立即正确 */
+  onHistoryChanged?: () => void;
 }
 
 export default function RedesignStudio({
@@ -214,6 +217,7 @@ export default function RedesignStudio({
   onEditImage,
   onEditImageBatch,
   onShowCreate,
+  onHistoryChanged,
 }: RedesignStudioProps) {
   const imageTask = useDeepRoastStore((state) => state.imageTask);
   const clearImageTask = useDeepRoastStore((state) => state.clearImageTask);
@@ -850,6 +854,11 @@ export default function RedesignStudio({
                     <AppIcon name="trash" size={13} />
                     删除
                   </button>
+                  <PublishToGalleryButton
+                    image={preview}
+                    compact
+                    onChanged={() => onHistoryChanged?.()}
+                  />
                   <button type="button" className="rd-bb is-visible" onClick={() => setPreview(null)}>关闭</button>
                 </div>
               </div>

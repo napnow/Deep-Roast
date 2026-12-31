@@ -182,7 +182,7 @@ export default function AdminGalleryTab() {
               : "画廊还空着"}
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 items-start">
           {items.map((item) => (
             <article key={item.id} className="rd-card" style={{ cursor: "default" }}>
               {failedIds.has(item.id) ? (

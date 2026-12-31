@@ -8,9 +8,12 @@ import { useToast } from "@/components/Toast";
 export default function PublishToGalleryButton({
   image,
   onChanged,
+  compact = false,
 }: {
   image: ImageRecord;
   onChanged?: () => void;
+  /** 紧凑模式：只渲染按钮，不带下方说明（用于图库大图的工具条） */
+  compact?: boolean;
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -53,6 +56,20 @@ export default function PublishToGalleryButton({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        className="rd-bb is-visible"
+        disabled={busy}
+        title="提示词与图片对所有登录用户可见"
+        onClick={() => void toggle()}
+      >
+        {publishedAt ? "已在画廊 · 撤回" : "发布到画廊"}
+      </button>
+    );
   }
 
   return (

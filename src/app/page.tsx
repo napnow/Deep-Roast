@@ -435,6 +435,7 @@ export default function Home() {
                   setMobileTab("generate");
                   setRdView("create");
                 }}
+                onHistoryChanged={actions.loadImageHistory}
               />
             )}
           </section>
