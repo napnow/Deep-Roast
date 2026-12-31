@@ -51,3 +51,12 @@ test("gallery routes exist and are authenticated", () => {
   assert.match(readFileSync("src/app/api/gallery/publish/route.ts", "utf8"), /enforceRateLimit\("gallery-publish"/);
   assert.match(readFileSync("src/app/api/admin/gallery/takedown/route.ts", "utf8"), /requireActiveAdmin\(req\)/);
 });
+
+test("moderation action must be explicit instead of defaulting to takedown", () => {
+  const route = readFileSync(
+    "src/app/api/admin/gallery/takedown/route.ts",
+    "utf8",
+  );
+  assert.match(route, /body\.action !== "takedown" && body\.action !== "restore"/);
+  assert.match(route, /INVALID_GALLERY_ACTION/);
+});

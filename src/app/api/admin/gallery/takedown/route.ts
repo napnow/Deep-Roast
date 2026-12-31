@@ -1,5 +1,5 @@
 import { requireActiveAdmin } from "@/server/auth";
-import { handleRoute, jsonOk, readJson } from "@/server/http";
+import { ApiError, handleRoute, jsonOk, readJson } from "@/server/http";
 import { assertGalleryImageId } from "@/server/services/gallery";
 import {
   assertTakedownReason,
@@ -16,8 +16,11 @@ export const POST = handleRoute(async (req) => {
     action?: unknown;
   }>(req);
   const imageId = assertGalleryImageId(body.imageId);
-  const action: TakedownAction =
-    body.action === "restore" ? "restore" : "takedown";
+  // 必须显式声明动作：拼错或缺失时宁可 400，也不能默认当成下架把别人的作品处理掉。
+  if (body.action !== "takedown" && body.action !== "restore") {
+    throw new ApiError("动作无效", 400, "INVALID_GALLERY_ACTION");
+  }
+  const action: TakedownAction = body.action;
   const reason = assertTakedownReason(body.reason);
   return jsonOk(
     await moderateGalleryImage({
