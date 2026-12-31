@@ -1,3 +1,13 @@
+/**
+ * 管理员侧画廊动作：下架 / 恢复。
+ *
+ * 两个动作的语义不对称，别把它们当成一对反操作：
+ * - takedown 要求作品当前在画廊里（publishedAt 非空），否则没有可下架的对象。
+ * - restore 解除的是**审核锁**（takedownAt / takedownBy / takedownReason 三列），
+ *   与作品是否仍在画廊中无关。作者被下架后又撤回发布（publishedAt 为空、
+ *   takedownAt 非空）时，这行只能靠管理员 restore 解锁，作者才能重新发布；
+ *   若这里也要求 publishedAt 非空，这类作品会永久锁死。故 restore 只要求记录存在。
+ */
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
@@ -19,6 +29,21 @@ export function assertTakedownReason(value: unknown): string {
   return reason;
 }
 
+/**
+ * 判定这行记录能否被该动作处理（纯函数，不碰数据库）。
+ * takedown：未发布的行不在画廊里，没有可下架的对象 → 400 GALLERY_NOT_PUBLISHED。
+ * restore：只解除审核锁，未发布、未下架的行都放行（幂等）。
+ */
+export function assertModerationTarget(
+  row: { publishedAt: Date | null; takedownAt: Date | null },
+  action: TakedownAction,
+): void {
+  if (action === "restore") return;
+  if (!row.publishedAt) {
+    throw new ApiError("作品不在画廊中", 400, "GALLERY_NOT_PUBLISHED");
+  }
+}
+
 export async function moderateGalleryImage(input: {
   adminId: string;
   imageId: string;
@@ -36,9 +61,7 @@ export async function moderateGalleryImage(input: {
     .limit(1);
 
   if (!row) throw new ApiError("作品不存在", 404, "IMAGE_NOT_FOUND");
-  if (!row.publishedAt) {
-    throw new ApiError("作品不在画廊中", 400, "GALLERY_NOT_PUBLISHED");
-  }
+  assertModerationTarget(row, input.action);
 
   if (input.action === "restore") {
     const [updated] = await db
