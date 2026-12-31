@@ -7,11 +7,12 @@
  * 只允许给「画廊里看得见」的作品点赞（已发布且未被下架）——
  * 撤回或下架之后作品从画廊消失，再点为它计数会把不可见内容的热度算进去。
  */
-import { and, count, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { galleryLikes, imageGenerations } from "@/db/schema";
 import { ApiError } from "@/server/http";
 import { assertGalleryImageId } from "@/server/services/gallery";
+import { GALLERY_LIKE_CHANNEL } from "@/server/services/gallery-like-events";
 
 export function assertGalleryLiked(value: unknown): boolean {
   if (typeof value !== "boolean") {
@@ -63,5 +64,17 @@ export async function setGalleryLike(input: {
     .from(galleryLikes)
     .where(eq(galleryLikes.imageId, imageId));
 
-  return { likeCount: countRow?.likeCount ?? 0, liked: input.liked };
+  const likeCount = countRow?.likeCount ?? 0;
+
+  // 广播给所有实例上的 SSE 订阅者；用 pg_notify 而不是 NOTIFY，才能安全传参
+  await db
+    .execute(
+      sql`select pg_notify(${GALLERY_LIKE_CHANNEL}, ${JSON.stringify({
+        imageId,
+        likeCount,
+      })})`,
+    )
+    .catch(() => undefined);
+
+  return { likeCount, liked: input.liked };
 }

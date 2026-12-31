@@ -114,3 +114,19 @@ test("only the admin listing asks for the uploader identity", () => {
     "the public gallery must never request the uploader identity",
   );
 });
+
+test("gallery like updates are broadcast over SSE with anti-buffering headers", () => {
+  const write = readFileSync("src/server/services/gallery-likes.ts", "utf8");
+  assert.match(write, /pg_notify\(\$\{GALLERY_LIKE_CHANNEL\}/, "like writes must notify");
+
+  const stream = readFileSync("src/app/api/gallery/likes/stream/route.ts", "utf8");
+  assert.match(stream, /text\/event-stream/);
+  assert.match(stream, /no-store, no-transform/, "Cloudflare must not buffer or compress the stream");
+  assert.match(stream, /X-Accel-Buffering/, "proxies must not buffer the stream");
+  assert.match(stream, /GALLERY_LIKE_HEARTBEAT_MS/, "long-lived streams need a heartbeat");
+  assert.match(stream, /requireActiveUser\(req\)/);
+
+  const polling = readFileSync("src/app/api/gallery/likes/route.ts", "utf8");
+  assert.match(polling, /requireActiveUser\(req\)/);
+  assert.match(polling, /isNull\(imageGenerations\.takedownAt\)/, "counts must ignore hidden works");
+});

@@ -49,6 +49,10 @@ export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewPro
   const likeBusy = useRef<Set<string>>(new Set());
   const [likeBusyIds, setLikeBusyIds] = useState<ReadonlySet<string>>(new Set());
   const { toast } = useToast();
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   // 切回标签页刷新：记住切走时刻与「第一张可见卡片」的位置，刷新后把滚动位置还原回去
@@ -117,6 +121,96 @@ export default function ShowcaseView({ isAdmin, active = true }: ShowcaseViewPro
     const delta = el.getBoundingClientRect().top - top - anchor.offset;
     if (Math.abs(delta) > 1) container.scrollTop += delta;
   }, [items]);
+
+  // 点赞数实时：优先 SSE 推送，连不上（或流被代理缓冲）时退回 30 秒轮询
+  useEffect(() => {
+    if (!active) return;
+    let source: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let watchdog: ReturnType<typeof setInterval> | null = null;
+    let lastSeenAt = Date.now();
+
+    function applyLikeCount(id: string, likeCount: number) {
+      setLikeState((current) => {
+        const prev = current.get(id);
+        if (prev) {
+          if (prev.likeCount === likeCount) return current;
+          return new Map(current).set(id, { ...prev, likeCount });
+        }
+        const item = itemsRef.current.find((entry) => entry.id === id);
+        if (!item || item.likeCount === likeCount) return current;
+        return new Map(current).set(id, { likeCount, liked: item.liked });
+      });
+    }
+
+    async function pollOnce() {
+      const ids = itemsRef.current.map((item) => item.id);
+      if (!ids.length) return;
+      try {
+        const data = await apiJson<{ items: { id: string; likeCount: number }[] }>(
+          `/api/gallery/likes?ids=${encodeURIComponent(ids.join(","))}`,
+        );
+        for (const row of data.items) applyLikeCount(row.id, row.likeCount);
+      } catch {
+        // 兜底也失败就等下一轮，不影响浏览
+      }
+    }
+
+    function startPolling() {
+      if (pollTimer) return;
+      void pollOnce();
+      pollTimer = setInterval(() => {
+        if (document.visibilityState === "visible") void pollOnce();
+      }, 30_000);
+    }
+
+    function stopStream() {
+      source?.close();
+      source = null;
+      if (watchdog) clearInterval(watchdog);
+      watchdog = null;
+    }
+
+    if (typeof EventSource === "undefined") {
+      startPolling();
+    } else {
+      source = new EventSource("/api/gallery/likes/stream");
+      lastSeenAt = Date.now();
+      source.onmessage = (event) => {
+        lastSeenAt = Date.now();
+        try {
+          const data = JSON.parse(event.data) as {
+            imageId?: string;
+            likeCount?: number;
+          };
+          if (typeof data.imageId === "string" && typeof data.likeCount === "number") {
+            applyLikeCount(data.imageId, data.likeCount);
+          }
+        } catch {
+          // 心跳等非 JSON 负载直接忽略
+        }
+      };
+      source.onerror = () => {
+        // 断开了：EventSource 会自己重连，但若从未收到过消息，说明代理在缓冲，直接退回轮询
+        if (Date.now() - lastSeenAt > 40_000) {
+          stopStream();
+          startPolling();
+        }
+      };
+      // 看门狗：45 秒没收到任何消息（服务端每 25 秒心跳一次）就认为流不可用
+      watchdog = setInterval(() => {
+        if (Date.now() - lastSeenAt > 45_000) {
+          stopStream();
+          startPolling();
+        }
+      }, 15_000);
+    }
+
+    return () => {
+      stopStream();
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [active]);
 
   const closeLightbox = useCallback(() => setOpenIndex(null), []);
   const current = openIndex === null ? null : (items[openIndex] ?? null);
