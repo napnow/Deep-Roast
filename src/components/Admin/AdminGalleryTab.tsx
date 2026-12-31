@@ -13,7 +13,8 @@ interface AdminGalleryItem {
   model: string;
   size: string;
   authorName: string;
-  publishedAt: string;
+  /** 已撤回但仍带下架记录的作品为 null */
+  publishedAt: string | null;
   takedownAt: string | null;
   takedownReason: string | null;
 }
@@ -216,7 +217,9 @@ export default function AdminGalleryTab() {
                   {item.authorName} · {item.model}
                 </span>
                 <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>
-                  发布于 {formatTime(item.publishedAt)}
+                  {item.publishedAt
+                    ? `发布于 ${formatTime(item.publishedAt)}`
+                    : "作者已撤回（曾被下架）"}
                 </span>
                 {item.takedownAt ? (
                   <span style={{ color: "var(--warning)" }}>

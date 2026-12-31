@@ -61,7 +61,10 @@ export interface GalleryItem {
   size: string;
   authorId: string;
   authorName: string;
-  publishedAt: string;
+  /** 发布时间；已撤回但仍带下架记录的行为 null */
+  publishedAt: string | null;
+  /** 排序/游标键（published_at 回退到 takedown_at） */
+  sortAt: string | null;
   takedownAt: string | null;
   takedownReason: string | null;
   /** 全站点赞总数（所有人） */
@@ -89,17 +92,26 @@ export async function listGalleryPage(input: {
   // viewerId 一律走参数占位，绝不拼进 SQL 文本
   const viewerParam = sql.param(input.viewerId);
 
+  // 排序/游标键：已撤回但保留下架记录的行（published_at 为空）也要能在后台被找到，
+  // 否则管理员点不到「恢复」，作者就永久不能重新发布这张图。
+  const sortAt = sql`coalesce(${imageGenerations.publishedAt}, ${imageGenerations.takedownAt})`;
   const conditions = [
-    isNotNull(imageGenerations.publishedAt),
+    status === "published" ? isNotNull(imageGenerations.publishedAt) : undefined,
     status === "published" ? isNull(imageGenerations.takedownAt) : undefined,
     status === "removed" ? isNotNull(imageGenerations.takedownAt) : undefined,
+    status === "all"
+      ? or(
+          isNotNull(imageGenerations.publishedAt),
+          isNotNull(imageGenerations.takedownAt),
+        )
+      : undefined,
     isNotNull(imageGenerations.thumbStorageKey),
     eq(users.status, "active"),
     input.cursor
       ? or(
-          lt(imageGenerations.publishedAt, new Date(input.cursor.publishedAt)),
+          lt(sortAt, new Date(input.cursor.publishedAt)),
           and(
-            eq(imageGenerations.publishedAt, new Date(input.cursor.publishedAt)),
+            eq(sortAt, new Date(input.cursor.publishedAt)),
             lt(imageGenerations.id, input.cursor.id),
           ),
         )
@@ -120,6 +132,7 @@ export async function listGalleryPage(input: {
       storageKey: imageGenerations.storageKey,
       publishedAt: imageGenerations.publishedAt,
       takedownAt: imageGenerations.takedownAt,
+      sortAt,
       takedownReason: imageGenerations.takedownReason,
       authorId: users.id,
       authorName: users.username,
@@ -133,11 +146,11 @@ export async function listGalleryPage(input: {
     .from(imageGenerations)
     .innerJoin(users, eq(users.id, imageGenerations.userId))
     .where(and(...conditions.filter((value) => value !== undefined)))
-    .orderBy(desc(imageGenerations.publishedAt), desc(imageGenerations.id))
+    .orderBy(desc(sortAt), desc(imageGenerations.id))
     .limit(input.limit);
 
   const items: GalleryItem[] = rows.flatMap((row) => {
-    if (!row.storageKey || !row.publishedAt) return [];
+    if (!row.storageKey) return [];
     return [{
       id: row.id,
       imageUrl: protectedImageUrl(row.storageKey),
@@ -147,7 +160,8 @@ export async function listGalleryPage(input: {
       size: row.size,
       authorId: row.authorId,
       authorName: row.authorName,
-      publishedAt: row.publishedAt.toISOString(),
+      publishedAt: row.publishedAt?.toISOString() ?? null,
+      sortAt: row.sortAt ? new Date(row.sortAt as string | Date).toISOString() : null,
       takedownAt: row.takedownAt?.toISOString() ?? null,
       takedownReason: row.takedownReason,
       likeCount: row.likeCount,
@@ -157,8 +171,8 @@ export async function listGalleryPage(input: {
 
   const last = items[items.length - 1];
   const nextCursor =
-    items.length === input.limit && last
-      ? encodeGalleryCursor({ publishedAt: last.publishedAt, id: last.id })
+    items.length === input.limit && last && last.sortAt
+      ? encodeGalleryCursor({ publishedAt: last.sortAt, id: last.id })
       : null;
 
   return { items, nextCursor };

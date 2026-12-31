@@ -109,7 +109,6 @@ test(
           userId: stranger,
           username: `gallery-stranger-${stranger}`,
           role: "user",
-          passwordHash,
         },
         passwordHash,
       );
@@ -118,7 +117,6 @@ test(
           userId: owner,
           username: `gallery-owner-${owner}`,
           role: "user",
-          passwordHash,
         },
         passwordHash,
       );
@@ -143,7 +141,34 @@ test(
       assert.equal(own.status, 200);
       assert.equal(own.headers.get("cache-control"), "private, no-store");
 
-      // 6. 下架后重新发布前，他人依旧读不到原图（不带 thumb）
+      // 6. 作者在下架后又撤回了（published_at 置空）：管理员仍必须能在后台找到它，
+      //    否则「恢复」无入口，作者会被永久锁死在 GALLERY_TAKEDOWN_LOCKED。
+      const { listGalleryPage } = await import("@/server/services/gallery-query");
+      await pool.query("UPDATE image_generations SET published_at = NULL WHERE id = $1", [ids[2]]);
+      const adminRemoved = await listGalleryPage({
+        limit: 24,
+        cursor: null,
+        status: "removed",
+        viewerId: stranger,
+      });
+      const found = adminRemoved.items.find((item) => item.id === ids[2]);
+      assert.ok(found, "withdrawn-but-taken-down rows must stay visible to moderators");
+      assert.equal(found!.publishedAt, null);
+      assert.ok(found!.sortAt, "the cursor key must fall back to takedown_at");
+
+      const publicPage = await listGalleryPage({
+        limit: 24,
+        cursor: null,
+        status: "published",
+        viewerId: stranger,
+      });
+      assert.equal(
+        publicPage.items.some((item) => item.id === ids[2]),
+        false,
+        "the public gallery must not list a withdrawn image",
+      );
+
+      // 7. 下架后重新发布前，他人依旧读不到原图（不带 thumb）
       const removedOriginal = await GET(
         new Request(`http://test.local/api/images/${removedKey}`, {
           headers: { cookie: `token=${strangerToken}` },
