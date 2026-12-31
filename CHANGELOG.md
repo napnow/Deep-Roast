@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-12-31 — 共享画廊与点赞
+
+**本次发布需要执行数据库迁移**（此前几个发布不需要）：`npm run db:migrate`。迁移为纯增量，旧版本代码可继续运行。
+
+### 共享画廊
+
+- 用户在图库预览里把作品「发布到画廊」，可随时撤回；发布要求该图已有缩略图，避免瀑布流加载原图。
+- 画廊视图：`.rd-grid` 瀑布流（CSS columns）、触底无限加载、`Lightbox` 大图左右翻页、复制提示词、下载、查看原图。
+- 入口：桌面顶栏第 5 段「画廊」、手机底栏第 5 格；画廊视图首次打开才挂载，不增加首页首屏请求。
+- 图库新增「只看已发布」开关（与类型筛选叠加）与「画廊 / 已下架」角标。
+
+### 审核
+
+- 下架必须填写原因；下架后作品从画廊消失，作者图库里标注原因。
+- `restore` 解除的是审核锁，与作品是否仍在画廊中无关：被下架后作者撤回的作品也能解锁重发。
+- 管理员入口：画廊卡片（桌面 hover）、大图工具条、后台「画廊」Tab（状态筛选 + 作者/提示词搜索 + 恢复）。
+
+### 点赞
+
+- 新表 `gallery_likes`（复合主键 + 级联删除），接口 `POST /api/gallery/like` 显式传目标状态而非 toggle，重复点赞/取消幂等。
+- 列表返回 `likeCount`（全局）与 `liked`（当前用户视角），聚合子查询实现，不额外往返、不改 keyset 分页。
+- 前端乐观更新 + 失败回滚；卡片右下角常驻心形（0 也显示），大图工具条同名按钮联动。
+
+### 安全
+
+- `GET /api/images/[key]` 新增第四分支：仅当本人分支查空、无签名 token、无 `?owner=`、且是私有 storageKey 时才尝试；守卫条件抽成纯函数 `shouldTryGalleryBranch()`，16 种布尔组合穷举 + 变异测试覆盖。
+- 画廊图片响应改为 `Cache-Control: private, max-age=60`（仅已发布且未下架）；私有图、下载、`check` 分支保持 `no-store`。
+- 发布限流 30/小时，点赞限流 120/小时；只能给「已发布且未下架」的作品点赞。
+
+### 数据模型
+
+- `image_generations` 增 `published_at / takedown_at / takedown_by / takedown_reason` 与部分索引 `image_generations_published_idx`。
+- 新增 `gallery_likes` 表与 `gallery_likes_image_idx`。
+
+### Verification
+
+- `npm test` 661 个用例 655 pass / 0 fail / 6 DB 集成跳过。
+- `tsc --noEmit` 0 错误（需 TypeScript ≥ 5.1；本仓库 `typescript: ^5`，5.0.2 会误报 `Response.json` / `AbortSignal.any` 等 38 条），ESLint 0 错误，`next build` 通过。
+- 本机真实数据库 + 浏览器走查：发布/撤回/下架/恢复/审核锁/他人可见性/点赞幂等与视角隔离均通过。
+
 ## 2026-11-25 — UI/UX polish, brand unification and reliability fixes
 
 Production release: `/opt/deeproast-releases/20261125-uiux-polish-v2` (BUILD_ID `SocmThaY5YN_4ySqoQRDT`). Previous rollback target: `20261125-uiux-polish` → `20261124-image26-ratio`.
