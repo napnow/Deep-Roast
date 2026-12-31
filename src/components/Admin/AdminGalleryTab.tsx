@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import TakedownDialog from "@/components/Showcase/TakedownDialog";
 import { apiJson, jsonBody } from "@/lib/client-api";
 
+import { sizeAspect } from "@/components/Redesign/redesign-ui";
+
 interface AdminGalleryItem {
   id: string;
   thumbUrl: string;
@@ -27,12 +29,10 @@ const STATUS_OPTIONS: ReadonlyArray<[Status, string]> = [
 // 恢复接口要求 reason 为 1-200 字，恢复本身不需要作者可见的原因
 const RESTORE_REASON = "管理员恢复";
 
-/** 与 ShowcaseView 一致：用记录里的尺寸撑出占位，避免瀑布流跳版。 */
+/** 复用图库的尺寸解析，避免第三份同等逻辑。 */
 function aspectFromSize(size: string) {
-  const [width, height] = size.split("x").map(Number);
-  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
-    ? `${width} / ${height}`
-    : "1 / 1";
+  const { w, h } = sizeAspect(size);
+  return `${w} / ${h}`;
 }
 
 function formatTime(value: string) {
