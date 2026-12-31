@@ -9,7 +9,7 @@ import type { ImageRecord } from "@/types";
 import { DEFAULT_IMAGE_MODEL_CREDIT_COST, IMAGE_STYLE_PRESETS } from "@/types";
 import { useDeepRoastStore } from "@/lib/store";
 import { useConfirm } from "@/components/ConfirmProvider";
-import Dialog from "@/components/ui/Dialog";
+import Lightbox from "@/components/ui/Lightbox";
 import { AppIcon } from "@/components/ui/icons";
 import { imageSizeLabel, normalizeImageSizeSelection } from "@/lib/custom-image-ratio";
 import { inferImageSourceMode, type ImageFilterMode } from "@/lib/image-library";
@@ -276,7 +276,6 @@ export default function RedesignStudio({
     : 0;
   const allPicked = galleryList.length > 0 && galleryList.every((image) => selectedIds.has(image.id));
   const armTimer = useRef<number | undefined>(undefined);
-  const lightboxBackdropDownRef = useRef(false);
 
   const isGenerating = imageTask.status === "generating";
   const elapsed = useElapsedSeconds(imageTask.startedAt, isGenerating);
@@ -771,86 +770,67 @@ export default function RedesignStudio({
           onEditImageBatch={onEditImageBatch}
         />
       )}
-      <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} label="作品大图" className="rd-lightbox-dialog" historyGuard>
+      <Lightbox
+        open={Boolean(preview)}
+        label="作品大图"
+        historyGuard
+        onClose={() => setPreview(null)}
+      >
         {preview && (
-          <div
-            className="rd-lightbox"
-            onPointerDown={(event) => {
-              lightboxBackdropDownRef.current = event.target === event.currentTarget;
-            }}
-            onClick={(event) => {
-              // Only close when the press *started* on the backdrop, so dragging a
-              // text selection off the prompt (and releasing there) keeps the preview.
-              if (lightboxBackdropDownRef.current && event.target === event.currentTarget) {
-                setPreview(null);
-              }
-              lightboxBackdropDownRef.current = false;
-            }}
-          >
-            <figure>
-              <button
-                type="button"
-                className="rd-lb-close"
-                onClick={() => setPreview(null)}
-                aria-label="关闭大图预览"
-                title="关闭"
-              >
-                <AppIcon name="close" size={16} />
-              </button>
-              <div className="rd-lb-media">
-                {previewFailed ? (
-                  <div className="rd-lb-fail" role="status">
-                    <span>原图加载失败，请检查网络后重试。</span>
-                    <button type="button" className="rd-bb is-visible" onClick={() => { setFailedPreviewId(null); setPreviewRetry((value) => value + 1); }}>重新加载原图</button>
-                  </div>
-                ) : (
-                  <img key={`${preview.id}:${previewRetry}`} src={preview.imageUrl} alt={preview.prompt} onError={() => setFailedPreviewId(preview.id)} />
-                )}
+          <>
+            <div className="rd-lb-media">
+              {previewFailed ? (
+                <div className="rd-lb-fail" role="status">
+                  <span>原图加载失败，请检查网络后重试。</span>
+                  <button type="button" className="rd-bb is-visible" onClick={() => { setFailedPreviewId(null); setPreviewRetry((value) => value + 1); }}>重新加载原图</button>
+                </div>
+              ) : (
+                <img key={`${preview.id}:${previewRetry}`} src={preview.imageUrl} alt={preview.prompt} onError={() => setFailedPreviewId(preview.id)} />
+              )}
+            </div>
+            <figcaption>
+              <div key={preview.id} className="rd-lb-prompt" tabIndex={0} role="region" aria-label="作品提示词">
+                <p>{splitStylePrompt(preview.prompt).prompt || "未命名作品"}</p>
               </div>
-              <figcaption>
-                <div key={preview.id} className="rd-lb-prompt" tabIndex={0} role="region" aria-label="作品提示词">
-                  <p>{splitStylePrompt(preview.prompt).prompt || "未命名作品"}</p>
+              <div className="rd-lb-footer">
+                <span className="rd-lb-meta">
+                  {preview.model} · {sizeAspect(preview.size).label} ({preview.size}) · {dayLabel(preview.createdAt)} {clockLabel(preview.createdAt)}
+                </span>
+                <div className="rd-lb-actions">
+                  <button type="button" className="rd-bb is-visible" onClick={() => continueEditing(preview)}>
+                    <AppIcon name="edit" size={13} />
+                    继续修改
+                  </button>
+                  <button
+                    type="button"
+                    className="rd-bb is-visible"
+                    disabled={previewDownload.status === "pending"}
+                    aria-busy={previewDownload.status === "pending"}
+                    onClick={() => void previewDownload.run((signal) => downloadImage(preview, signal), "已发起下载", "下载未完成，请检查网络后重试。")}
+                  >
+                    <AppIcon name="download" size={13} />
+                    {previewDownload.status === "pending" ? "准备下载…" : previewDownload.status === "success" ? "已发起下载" : "下载原图"}
+                  </button>
+                  <button
+                    type="button"
+                    className="rd-bb is-visible"
+                    disabled={previewCopy.status === "pending"}
+                    onClick={() => void previewCopy.run(() => copyText(preview.prompt), "提示词已复制")}
+                  >
+                    <AppIcon name="copy" size={13} />
+                    {previewCopy.status === "pending" ? "正在复制…" : previewCopy.status === "success" ? "已复制" : "复制提示词"}
+                  </button>
+                  <button type="button" className="rd-bb is-visible is-danger" onClick={() => void deleteFromPreview(preview)}>
+                    <AppIcon name="trash" size={13} />
+                    删除
+                  </button>
+                  <button type="button" className="rd-bb is-visible" onClick={() => setPreview(null)}>关闭</button>
                 </div>
-                <div className="rd-lb-footer">
-                  <span className="rd-lb-meta">
-                    {preview.model} · {sizeAspect(preview.size).label} ({preview.size}) · {dayLabel(preview.createdAt)} {clockLabel(preview.createdAt)}
-                  </span>
-                  <div className="rd-lb-actions">
-                    <button type="button" className="rd-bb is-visible" onClick={() => continueEditing(preview)}>
-                      <AppIcon name="edit" size={13} />
-                      继续修改
-                    </button>
-                    <button
-                      type="button"
-                      className="rd-bb is-visible"
-                      disabled={previewDownload.status === "pending"}
-                      aria-busy={previewDownload.status === "pending"}
-                      onClick={() => void previewDownload.run((signal) => downloadImage(preview, signal), "已发起下载", "下载未完成，请检查网络后重试。")}
-                    >
-                      <AppIcon name="download" size={13} />
-                      {previewDownload.status === "pending" ? "准备下载…" : previewDownload.status === "success" ? "已发起下载" : "下载原图"}
-                    </button>
-                    <button
-                      type="button"
-                      className="rd-bb is-visible"
-                      disabled={previewCopy.status === "pending"}
-                      onClick={() => void previewCopy.run(() => copyText(preview.prompt), "提示词已复制")}
-                    >
-                      <AppIcon name="copy" size={13} />
-                      {previewCopy.status === "pending" ? "正在复制…" : previewCopy.status === "success" ? "已复制" : "复制提示词"}
-                    </button>
-                    <button type="button" className="rd-bb is-visible is-danger" onClick={() => void deleteFromPreview(preview)}>
-                      <AppIcon name="trash" size={13} />
-                      删除
-                    </button>
-                    <button type="button" className="rd-bb is-visible" onClick={() => setPreview(null)}>关闭</button>
-                  </div>
-                </div>
-              </figcaption>
-            </figure>
-          </div>
+              </div>
+            </figcaption>
+          </>
         )}
-      </Dialog>
+      </Lightbox>
     </div>
   );
 }

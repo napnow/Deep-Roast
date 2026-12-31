@@ -31,6 +31,8 @@ export type AppIconName =
   | "close"
   | "maximize"
   | "chevron-down"
+  | "chevron-left"
+  | "chevron-right"
   | "arrow-left"
   | "trash"
   | "check";
@@ -191,6 +193,8 @@ export function AppIcon({ name, size = 16, ...props }: AppIconProps) {
       </>
     ),
     "chevron-down": <path d="m6 9 6 6 6-6" />,
+    "chevron-left": <path d="m14 6-6 6 6 6" />,
+    "chevron-right": <path d="m10 6 6 6-6 6" />,
     "arrow-left": <path d="m15 18-6-6 6-6M9 12h11" />,
     trash: (
       <>
