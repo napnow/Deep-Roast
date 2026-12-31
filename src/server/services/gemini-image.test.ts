@@ -306,3 +306,54 @@ test("sse reader maps Flow2API error chunks for safety filters and aborts on sig
   assert.equal(celebrityPolicy?.code, "IMAGE_CONTENT_POLICY");
   assert.match(celebrityPolicy?.message ?? "", /提示词或参考图/);
 });
+
+test("sse reader turns known upstream failures into actionable messages", async () => {
+  const errorStream = (message: string) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `data: ${JSON.stringify({ error: { code: 500, message, status: "INTERNAL" } })}\n\n`,
+          ),
+        );
+        controller.close();
+      },
+    });
+
+  const cases: Array<[string, RegExp]> = [
+    ["生成失败: Failed to obtain reCAPTCHA token", /打码/],
+    ["BrowserContext.new_page: Target closed", /浏览器实例/],
+    ["生成失败: upstream deadline exceeded", /超时/],
+  ];
+  for (const [message, expected] of cases) {
+    await assert.rejects(
+      readGeminiSseImage(errorStream(message), { mode: "generate" }),
+      (err: unknown) =>
+        err instanceof Error &&
+        (err as { code?: string }).code === "UPSTREAM_IMAGE_ERROR" &&
+        (err as { status?: number }).status === 502 &&
+        expected.test(err.message),
+    );
+  }
+
+  // 无法归因的上游错误仍然回通用文案，不泄露上游实现细节
+  await assert.rejects(
+    readGeminiSseImage(errorStream("unexpected upstream failure"), {
+      mode: "generate",
+    }),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as { code?: string }).code === "UPSTREAM_IMAGE_ERROR" &&
+      err.message === "上游图片服务请求失败",
+  );
+
+  // 内容安全拦截不能被"上游失败"覆盖
+  await assert.rejects(
+    readGeminiSseImage(errorStream("error=PUBLIC_ERROR_CELEBRITY_FILTER_FAILED"), {
+      mode: "generate",
+    }),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as { code?: string }).code === "IMAGE_CONTENT_POLICY",
+  );
+});
