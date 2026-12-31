@@ -164,16 +164,21 @@ test("the actual Drizzle adapter keeps all 20 legacy rows when the cursor is cur
 
 test("the actual Drizzle adapter appends only the newer journal migrations", async () => {
   // The fixture only applies ledger rows, not historical DDL. Start from the
-  // cursor before the last three entries so the canvas and source-mode SQL is replayed.
-  const pending = journal.entries.slice(-3);
-  const client = new RecordingClient(databaseState(legacySnapshot(journal.entries.at(-4).when)));
+  // cursor before the migration that creates image_canvas_layouts so the canvas
+  // and source-mode SQL is replayed, however many migrations are appended after it.
+  const firstPending = journal.entries.findIndex((item: { tag: string }) =>
+    item.tag.startsWith("0030_"),
+  );
+  assert.ok(firstPending > 0, "the 0030 migration must exist in the journal with a predecessor");
+  const pending = journal.entries.slice(firstPending);
+  const client = new RecordingClient(databaseState(legacySnapshot(journal.entries[firstPending - 1].when)));
   const before = structuredClone(client.state.ledger);
   assert.equal((await subject().migrateDatabase({ client })).mode, "incremental");
-  assert.deepEqual(client.state.ledger.slice(0, -3), before);
-  assert.equal(client.state.ledger.length, before.length + 3);
+  assert.deepEqual(client.state.ledger.slice(0, -pending.length), before);
+  assert.equal(client.state.ledger.length, before.length + pending.length);
   assert.equal(client.state.ledger.at(-1)?.created_at, String(lastTimestamp));
   assert.deepEqual(
-    client.state.ledger.slice(-3).map((row) => row.created_at),
+    client.state.ledger.slice(-pending.length).map((row) => row.created_at),
     pending.map((item: { when: number }) => String(item.when)),
   );
   assert.ok(client.state.tables.some((t) => t.name === "image_canvas_layouts"));
