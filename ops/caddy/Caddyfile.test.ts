@@ -5,7 +5,8 @@ import { test } from "node:test";
 test("Caddy rebuilds one canonical client identity for every reverse proxy", () => {
   const source = readFileSync("ops/caddy/Caddyfile", "utf8");
   const blocks = [...source.matchAll(/reverse_proxy [^\n{]+\s*\{([\s\S]*?)\n\s*\}/g)];
-  assert.equal(blocks.length, 3);
+  // grok / api / deeproast.sryze.cc / flow / deepraostgo.com 五个站点都走这个 snippet
+  assert.equal(blocks.length, 5);
   for (const [, block] of blocks) {
     assert.match(block, /import deeproast-client-ip/);
   }

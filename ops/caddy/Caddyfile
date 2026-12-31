@@ -22,6 +22,8 @@
     }
 }
 
+# 把来源 IP 还原成 Cloudflare 解析出的真实客户端 IP。
+# 上游传来的这几个头一律先删掉，防止绕过 trusted_proxies 伪造。
 (deeproast-client-ip) {
     header_up -CF-Connecting-IP
     header_up -X-Forwarded-For
@@ -32,9 +34,11 @@
 
 grok.deeproast.sryze.cc {
     import cloudflare-only
-    @videos path /v1/media/videos/*
+    import deeproast-security-headers
+
     route {
         respond @notCloudflare 403
+        @videos path /v1/media/videos/*
         header @videos Content-Disposition "attachment; filename=\"video.mp4\""
         reverse_proxy 127.0.0.1:5661 {
             import deeproast-client-ip
@@ -42,7 +46,7 @@ grok.deeproast.sryze.cc {
     }
 }
 
-api.deeproast.sryze.cc {
+api.deeproast.sryze.cc, api-deeproast.yzblog.tech {
     import cloudflare-only
     route {
         respond @notCloudflare 403
@@ -52,7 +56,7 @@ api.deeproast.sryze.cc {
     }
 }
 
-deeproast.sryze.cc {
+deeproast.sryze.cc, deeproast.yzblog.tech {
     import cloudflare-only
     import deeproast-security-headers
 
@@ -67,8 +71,45 @@ deeproast.sryze.cc {
         }
         handle {
             reverse_proxy 127.0.0.1:3000 {
-            import deeproast-client-ip
+                import deeproast-client-ip
+            }
         }
+    }
+}
+
+flow.deeproast.sryze.cc {
+    import cloudflare-only
+    import deeproast-security-headers
+
+    route {
+        respond @notCloudflare 403
+        reverse_proxy 127.0.0.1:18000 {
+            import deeproast-client-ip
+            transport http {
+                read_timeout 0
+                write_timeout 0
+            }
+        }
+    }
+}
+
+deepraostgo.com, www.deepraostgo.com {
+    import cloudflare-only
+    import deeproast-security-headers
+
+    route {
+        respond @notCloudflare 403
+
+        @privateImages path /images/*
+        respond @privateImages 404
+        handle /uploads/* {
+            root * /opt/deeproast-current/public
+            file_server
+        }
+        handle {
+            reverse_proxy 127.0.0.1:3000 {
+                import deeproast-client-ip
+            }
         }
     }
 }
