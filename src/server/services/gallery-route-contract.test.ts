@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const imageRoute = "src/app/api/images/[key]/route.ts";
@@ -35,4 +35,19 @@ test("gallery image responses are cacheable only on the published branch", () =>
   const response = readFileSync("src/server/services/image-response.ts", "utf8");
   assert.match(response, /cacheable \? "private, max-age=60" : "private, no-store"/);
   assert.match(response, /cacheable = false/);
+});
+
+test("gallery routes exist and are authenticated", () => {
+  for (const file of [
+    "src/app/api/gallery/route.ts",
+    "src/app/api/gallery/publish/route.ts",
+    "src/app/api/gallery/withdraw/route.ts",
+    "src/app/api/admin/gallery/route.ts",
+    "src/app/api/admin/gallery/takedown/route.ts",
+  ]) {
+    assert.equal(existsSync(file), true, `${file} should exist`);
+  }
+  assert.match(readFileSync("src/app/api/gallery/route.ts", "utf8"), /requireActiveUser\(req\)/);
+  assert.match(readFileSync("src/app/api/gallery/publish/route.ts", "utf8"), /enforceRateLimit\("gallery-publish"/);
+  assert.match(readFileSync("src/app/api/admin/gallery/takedown/route.ts", "utf8"), /requireActiveAdmin\(req\)/);
 });
