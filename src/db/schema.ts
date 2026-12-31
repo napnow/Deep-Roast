@@ -383,11 +383,22 @@ export const imageGenerations = pgTable("image_generations", {
     .references(() => users.id, { onDelete: "cascade" }),
   size: text("size").notNull().default("1024x1024"),
   createdAt: timestamp("created_at").defaultNow(),
+  /** 画廊：作者手动发布的时刻；null = 未发布 */
+  publishedAt: timestamp("published_at"),
+  /** 管理员下架时刻；与 publishedAt 组合表达状态 */
+  takedownAt: timestamp("takedown_at"),
+  takedownBy: uuid("takedown_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  takedownReason: text("takedown_reason"),
 }, (table) => ({
   userCreatedIdx: index("image_generations_user_created_idx").on(
     table.userId,
     table.createdAt,
   ),
+  publishedIdx: index("image_generations_published_idx")
+    .on(table.publishedAt, table.id)
+    .where(sql`${table.publishedAt} is not null`),
   userVersionGroupIdx: index("image_generations_user_version_group_idx").on(
     table.userId,
     sql`coalesce(${table.versionGroupId}, ${table.id})`,

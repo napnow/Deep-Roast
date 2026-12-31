@@ -77,6 +77,10 @@ CREATE TABLE "image_generations" (
 	"user_id" uuid NOT NULL,
 	"size" text DEFAULT '1024x1024' NOT NULL,
 	"created_at" timestamp DEFAULT now(),
+	"published_at" timestamp,
+	"takedown_at" timestamp,
+	"takedown_by" uuid,
+	"takedown_reason" text,
 	CONSTRAINT "image_generations_source_not_self" CHECK ("image_generations"."source_image_id" is null or "image_generations"."source_image_id" <> "image_generations"."id"),
 	CONSTRAINT "image_generations_source_mode_valid" CHECK ("image_generations"."source_mode" is null or "image_generations"."source_mode" in ('text', 'edit'))
 );
@@ -258,6 +262,7 @@ ALTER TABLE "conversations" ADD CONSTRAINT "conversations_user_id_users_id_fk" F
 ALTER TABLE "credit_transactions" ADD CONSTRAINT "credit_transactions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "image_canvas_layouts" ADD CONSTRAINT "image_canvas_layouts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "image_generations" ADD CONSTRAINT "image_generations_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "image_generations" ADD CONSTRAINT "image_generations_takedown_by_users_id_fk" FOREIGN KEY ("takedown_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "llm_channel_models" ADD CONSTRAINT "llm_channel_models_channel_id_llm_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."llm_channels"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "messages" ADD CONSTRAINT "messages_conversation_id_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "request_idempotency" ADD CONSTRAINT "request_idempotency_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
@@ -268,6 +273,7 @@ CREATE INDEX "conversations_user_updated_idx" ON "conversations" USING btree ("u
 CREATE INDEX "credit_transactions_user_created_idx" ON "credit_transactions" USING btree ("user_id","created_at");
 CREATE UNIQUE INDEX "credit_transactions_reservation_id_unique" ON "credit_transactions" USING btree ("reservation_id");
 CREATE INDEX "image_generations_user_created_idx" ON "image_generations" USING btree ("user_id","created_at");
+CREATE INDEX "image_generations_published_idx" ON "image_generations" USING btree ("published_at","id") WHERE "image_generations"."published_at" is not null;
 CREATE INDEX "image_generations_user_version_group_idx" ON "image_generations" USING btree ("user_id",coalesce("version_group_id", "id"),coalesce("created_at", timestamp '1970-01-01 00:00:00') desc,"id" desc);
 CREATE UNIQUE INDEX "llm_channel_models_channel_kind_model_unique" ON "llm_channel_models" USING btree ("channel_id","kind","model_id");
 CREATE UNIQUE INDEX "llm_channel_models_default_kind_model_unique" ON "llm_channel_models" USING btree ("kind","model_id") WHERE "llm_channel_models"."is_default" = 1;
