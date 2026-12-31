@@ -36,7 +36,7 @@
 
 ### Verification
 
-- `npm test` 662 个用例 655 pass / 0 fail / 7 DB 集成跳过。
+- `npm test` 665 个用例 658 pass / 0 fail / 7 DB 集成跳过。
 - 新增数据库级回归 `src/app/api/images/gallery-gateway.integration.test.ts`：真实 Postgres + 真实文件，断言未登录 401、他人读私有图 404、已发布 200 且 `private, max-age=60`、下架后 404（含原图）、作者读自己未发布图 200 且 `no-store`。默认跳过，需要专用测试库：
 
   ```bash
@@ -47,7 +47,8 @@
 
   已验证它会真的变红：把 `canServeImageToViewer` 里的下架判断去掉，该用例立即失败。
 - `tsc --noEmit` 0 错误（需 TypeScript ≥ 5.1；本仓库 `typescript: ^5`，5.0.2 会误报 `Response.json` / `AbortSignal.any` 等 38 条），ESLint 0 错误，`next build` 通过。
-- 本机真实数据库 + 浏览器走查：发布/撤回/下架/恢复/审核锁/他人可见性/点赞幂等与视角隔离均通过。
+- 本机真实数据库 + 浏览器走查：发布/撤回/下架/恢复/审核锁/他人可见性/点赞幂等与视角隔离均通过；`next build` 通过。
+- 发布前复核又修了三处入口/可达性问题：图库大图（`RedesignStudio`）此前没有发布按钮（只有没被引用的 `ImagePreviewModal` 有），后台审核页此前挂在「用户详情」的 Tab 里（实际操作上找不到），以及「已下架 + 作者撤回」的行在后台任何状态里都查不到导致作者永久无法重发。
 
 ## 2026-11-25 — UI/UX polish, brand unification and reliability fixes
 
