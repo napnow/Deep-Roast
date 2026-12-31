@@ -1,4 +1,11 @@
 import { and, eq, isNotNull } from "drizzle-orm";
+
+/**
+ * 图片错误响应必须显式禁止缓存。
+ * 生产走 Cloudflare：没有 Cache-Control 的 404 会被边缘缓存数小时，
+ * 于是「发布前访问过 → 发布后一直 404」「下架期间访问过 → 恢复后仍 404」。
+ */
+const NO_STORE = { "Cache-Control": "private, no-store" };
 import { open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
@@ -53,13 +60,13 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
       !userId ||
       !verifyImageAccessToken(token, key, userId)
     ) {
-      throw new ApiError("Image authorization failed", 403, "IMAGE_ACCESS_DENIED");
+      throw new ApiError("Image authorization failed", 403, "IMAGE_ACCESS_DENIED", NO_STORE);
     }
   } else if (owner !== null) {
     await requireActiveAdmin(req);
     userId = owner.trim();
     if (!userId) {
-      throw new ApiError("Image owner is required", 400, "INVALID_IMAGE_OWNER");
+      throw new ApiError("Image owner is required", 400, "INVALID_IMAGE_OWNER", NO_STORE);
     }
   } else {
     userId = (await resolveUser(req)).userId;
@@ -131,10 +138,10 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
   }
 
   if (token && !record) {
-    throw new ApiError("Image authorization failed", 403, "IMAGE_ACCESS_DENIED");
+    throw new ApiError("Image authorization failed", 403, "IMAGE_ACCESS_DENIED", NO_STORE);
   }
   if (!galleryRecord && !legacyRecord) {
-    throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND");
+    throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND", NO_STORE);
   }
 
   const useThumb = url.searchParams.get("thumb") === "1";
@@ -160,7 +167,7 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
       return imageResponse(header.subarray(0, bytesRead), key, false, true, true);
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND");
+      throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND", NO_STORE);
     } finally {
       await handle?.close();
     }
@@ -175,7 +182,7 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
       body = await readFile(privateImagePath(privateImageRoot(), key));
       servedThumb = false;
     } else {
-      throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND");
+      throw new ApiError("Image not found", 404, "IMAGE_NOT_FOUND", NO_STORE);
     }
   }
 

@@ -90,3 +90,11 @@ test("moderation action must be explicit instead of defaulting to takedown", () 
   assert.match(route, /body\.action !== "takedown" && body\.action !== "restore"/);
   assert.match(route, /INVALID_GALLERY_ACTION/);
 });
+
+test("image error responses are never cacheable at the edge", () => {
+  const source = readFileSync("src/app/api/images/[key]/route.ts", "utf8");
+  assert.match(source, /const NO_STORE = \{ "Cache-Control": "private, no-store" \}/);
+  const throws = source.match(/throw new ApiError\([^)]*\);/g) ?? [];
+  const bare = throws.filter((line) => /IMAGE_NOT_FOUND|IMAGE_ACCESS_DENIED|INVALID_IMAGE_OWNER/.test(line) && !line.includes("NO_STORE"));
+  assert.deepEqual(bare, [], "every image error must opt out of edge caching");
+});
