@@ -136,3 +136,21 @@ export function splitStylePrompt(prompt: string): { stylePrompt: string; styleLa
   }
   return { stylePrompt: "", styleLabel: "", prompt };
 }
+
+/** 图库「只看已发布」：被下架但已撤回的图也算“发过” */
+export function filterPublishedImages(
+  images: readonly ImageRecord[],
+  publishedOnly: boolean,
+): ImageRecord[] {
+  if (!publishedOnly) return [...images];
+  return images.filter(
+    (image) => Boolean(image.publishedAt) || Boolean(image.takedownAt),
+  );
+}
+
+export function imagePublishBadge(
+  image: ImageRecord,
+): "gallery" | "removed" | null {
+  if (image.takedownAt) return "removed";
+  return image.publishedAt ? "gallery" : null;
+}

@@ -40,7 +40,9 @@ import type { ImageCreationMode } from "@/lib/workspace-preferences";
 import {
   clockLabel,
   dayLabel,
+  filterPublishedImages,
   groupImageBatches,
+  imagePublishBadge,
   rowCardShapeClass,
   shouldOfferPromptToggle,
   sizeAspect,
@@ -226,6 +228,7 @@ export default function RedesignStudio({
   const [armed, setArmed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ImageFilterMode>("all");
+  const [publishedOnly, setPublishedOnly] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState(createGallerySelection);
   const [deleting, setDeleting] = useState(false);
@@ -479,6 +482,21 @@ export default function RedesignStudio({
         }}
       >
         <img src={thumbSrc(image)} alt={image.prompt} loading="lazy" draggable={false} />
+        {imagePublishBadge(image) && (
+          <span
+            className="rd-card-badge"
+            style={{
+              background: imagePublishBadge(image) === "removed"
+                ? "var(--warning-surface)"
+                : "var(--accent-surface)",
+              color: imagePublishBadge(image) === "removed"
+                ? "var(--warning)"
+                : "var(--accent)",
+            }}
+          >
+            {imagePublishBadge(image) === "removed" ? "已下架" : "画廊"}
+          </span>
+        )}
         {picking && (
           <span className="rd-pick" aria-hidden="true">
             {picked ? <AppIcon name="check" size={13} strokeWidth={2.4} /> : null}
@@ -677,7 +695,7 @@ export default function RedesignStudio({
   }
 
   function renderGallery() {
-    const list = galleryList;
+    const list = filterPublishedImages(galleryList, publishedOnly);
     return (
       <>
         <div className="rd-gbar">
@@ -692,6 +710,15 @@ export default function RedesignStudio({
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
             ))}
           </div>
+          <button
+            type="button"
+            className="rd-bb is-visible"
+            aria-pressed={publishedOnly}
+            onClick={() => setPublishedOnly((value) => !value)}
+          >
+            只看已发布
+            {publishedOnly ? "" : ` ${history.filter((item) => imagePublishBadge(item)).length}`}
+          </button>
           {!selecting && (
             <button type="button" className="rd-bb is-visible" disabled={!history.length} onClick={() => setSelecting(true)}>选择</button>
           )}
@@ -727,7 +754,9 @@ export default function RedesignStudio({
             <div className="rd-grid">{list.map((image) => renderCard(image, false))}</div>
           </>
         ) : !search.busy && !search.error ? (
-          <div className="rd-empty is-small"><p>{term ? "没有找到匹配的作品" : "没有符合条件的作品"}</p></div>
+          <div className="rd-empty is-small">
+            <p>{publishedOnly ? "还没有发布到画廊的作品" : term ? "没有找到匹配的作品" : "没有符合条件的作品"}</p>
+          </div>
         ) : null}
         {term ? (
           <div className="rd-more-wrap" aria-live="polite">
