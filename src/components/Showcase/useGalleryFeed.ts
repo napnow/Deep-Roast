@@ -15,6 +15,8 @@ export interface GalleryFeedItem {
   publishedAt: string;
   takedownAt: string | null;
   takedownReason: string | null;
+  likeCount: number;
+  liked: boolean;
 }
 
 interface GalleryFeedResponse {

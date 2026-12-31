@@ -4,12 +4,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Lightbox from "@/components/ui/Lightbox";
 import { AppIcon } from "@/components/ui/icons";
+import { useToast } from "@/components/Toast";
 import { sizeAspect } from "@/components/Redesign/redesign-ui";
+import { apiJson, jsonBody } from "@/lib/client-api";
 import TakedownDialog from "./TakedownDialog";
 import { useGalleryFeed, type GalleryFeedItem } from "./useGalleryFeed";
 
 interface ShowcaseViewProps {
   isAdmin: boolean;
+}
+
+interface LikeState {
+  likeCount: number;
+  liked: boolean;
 }
 
 /**
@@ -30,6 +37,15 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [pending, setPending] = useState<GalleryFeedItem | null>(null);
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
+  // 点赞覆盖层：服务端返回的初值只在首次渲染时用，之后以这里为准。
+  // 单独存一份而不是改 items，避免乐观更新破坏分页数组（append/removeItem 时不会带回旧值）。
+  const [likeState, setLikeState] = useState<ReadonlyMap<string, LikeState>>(
+    new Map(),
+  );
+  // ref 做即时去重（同一帧连点两次时 state 还没刷新），state 只负责渲染 aria-busy。
+  const likeBusy = useRef<Set<string>>(new Set());
+  const [likeBusyIds, setLikeBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -51,6 +67,8 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
 
   const closeLightbox = useCallback(() => setOpenIndex(null), []);
   const current = openIndex === null ? null : (items[openIndex] ?? null);
+  const currentLike = current ? likeOf(current) : null;
+  const currentLikePending = current ? likeBusyIds.has(current.id) : false;
 
   function markFailed(id: string) {
     setFailedIds((currentIds) => {
@@ -59,6 +77,50 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
       next.add(id);
       return next;
     });
+  }
+
+  function likeOf(item: GalleryFeedItem): LikeState {
+    return likeState.get(item.id) ?? { likeCount: item.likeCount, liked: item.liked };
+  }
+
+  function markLikeBusy(id: string, busy: boolean) {
+    if (busy) likeBusy.current.add(id);
+    else likeBusy.current.delete(id);
+    setLikeBusyIds(new Set(likeBusy.current));
+  }
+
+  async function toggleLike(item: GalleryFeedItem) {
+    if (likeBusy.current.has(item.id)) return;
+    const before = likeOf(item);
+    const nextLiked = !before.liked;
+    // 先本地翻转，请求回来再用服务端数字校准（别人同时点赞时数量会对齐）。
+    const optimistic: LikeState = {
+      likeCount: Math.max(0, before.likeCount + (nextLiked ? 1 : -1)),
+      liked: nextLiked,
+    };
+    markLikeBusy(item.id, true);
+    setLikeState((current) => new Map(current).set(item.id, optimistic));
+    try {
+      const data = await apiJson<LikeState>("/api/gallery/like", {
+        method: "POST",
+        ...jsonBody({ imageId: item.id, liked: nextLiked }),
+      });
+      setLikeState((current) =>
+        new Map(current).set(item.id, {
+          likeCount: data.likeCount,
+          liked: data.liked,
+        }),
+      );
+    } catch {
+      setLikeState((current) => new Map(current).set(item.id, before));
+      toast("点赞失败");
+    } finally {
+      markLikeBusy(item.id, false);
+    }
+  }
+
+  function likeLabel(item: GalleryFeedItem, liked: boolean) {
+    return `${liked ? "取消赞" : "赞"}：${(item.prompt || "无提示词").slice(0, 10)}`;
   }
 
   function aspectOf(size: string) {
@@ -97,6 +159,8 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
           <div className="rd-grid">
             {items.map((item, index) => {
               const failed = failedIds.has(item.id);
+              const like = likeOf(item);
+              const likePending = likeBusyIds.has(item.id);
               return (
                 <div
                   key={item.id}
@@ -150,6 +214,21 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
                       下架
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={`rd-showcase-like${like.liked ? " is-liked" : ""}`}
+                    aria-pressed={like.liked}
+                    aria-busy={likePending}
+                    aria-label={likeLabel(item, like.liked)}
+                    onClick={(event) => {
+                      // 卡片本身是 role=button（打开大图），点赞不能顺带把大图打开。
+                      event.stopPropagation();
+                      void toggleLike(item);
+                    }}
+                  >
+                    <AppIcon name="heart" size={13} />
+                    <span>{like.likeCount}</span>
+                  </button>
                 </div>
               );
             })}
@@ -223,6 +302,17 @@ export default function ShowcaseView({ isAdmin }: ShowcaseViewProps) {
                   >
                     <AppIcon name="copy" size={13} />
                     复制提示词
+                  </button>
+                  <button
+                    type="button"
+                    className={`rd-bb is-visible${currentLike?.liked ? " is-liked" : ""}`}
+                    aria-pressed={currentLike?.liked ?? false}
+                    aria-busy={currentLikePending}
+                    aria-label={likeLabel(current, currentLike?.liked ?? false)}
+                    onClick={() => void toggleLike(current)}
+                  >
+                    <AppIcon name="heart" size={13} />
+                    {currentLike?.liked ? "已赞" : "赞"} {currentLike?.likeCount ?? 0}
                   </button>
                   {isAdmin && (
                     <button
