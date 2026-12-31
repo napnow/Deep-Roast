@@ -1940,7 +1940,7 @@ html.dark .liquid-glass-strong {
 
 .mobile-workspace-nav__tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
 }
 
@@ -1994,6 +1994,10 @@ html.dark .liquid-glass-strong {
   .result-canvas {
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .mobile-workspace-nav__tabs button {
+    font-size: 0.625rem;
   }
 }
 

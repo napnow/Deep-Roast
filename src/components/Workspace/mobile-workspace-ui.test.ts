@@ -21,7 +21,7 @@ describe("mobile workspace UI", () => {
   it("uses only existing business areas in the mobile bottom navigation", () => {
     assert.deepEqual(
       MOBILE_PRIMARY_WORKSPACES.map((item) => item.label),
-      ["生图", "对话", "作品", "我的"],
+      ["生图", "对话", "作品", "画廊", "我的"],
     );
   });
 

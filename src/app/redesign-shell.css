@@ -231,6 +231,9 @@
 @keyframes rd-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes rd-fade{from{opacity:0}to{opacity:1}}
 
+/* 5 段顶栏在平板宽度挤压时为窄屏留出空间（不与 max-width:767px 的隐藏规则重叠）。 */
+@media (min-width:768px) and (max-width:1180px){.rd-nav button{padding:6px 12px}}
+
 /* ---------- 窄屏 ---------- */
 @media (max-width:767px){
   .rd-top,.rd-studio,.rd-lightbox{--rd-row-h:176px;--rd-row-portrait-h:clamp(236px,34vh,272px);--rd-row-portrait-solo-h:clamp(288px,48vh,384px)}
