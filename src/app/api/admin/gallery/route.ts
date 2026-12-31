@@ -28,6 +28,8 @@ export const GET = handleRoute(async (req) => {
       status,
       // 后台列表同样按「管理员自己」视角算点赞状态
       viewerId: admin.userId,
+      // 审核需要知道是谁发的：公开画廊不返回作者，只有这里显式开启
+      includeAuthor: true,
     }),
   );
 });

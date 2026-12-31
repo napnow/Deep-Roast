@@ -98,3 +98,19 @@ test("image error responses are never cacheable at the edge", () => {
   const bare = throws.filter((line) => /IMAGE_NOT_FOUND|IMAGE_ACCESS_DENIED|INVALID_IMAGE_OWNER/.test(line) && !line.includes("NO_STORE"));
   assert.deepEqual(bare, [], "every image error must opt out of edge caching");
 });
+
+
+test("only the admin listing asks for the uploader identity", () => {
+  const adminRoute = readFileSync("src/app/api/admin/gallery/route.ts", "utf8");
+  const publicRoute = readFileSync("src/app/api/gallery/route.ts", "utf8");
+  assert.match(
+    adminRoute,
+    /includeAuthor: true/,
+    "moderation needs to know who uploaded a work",
+  );
+  assert.equal(
+    /includeAuthor/.test(publicRoute),
+    false,
+    "the public gallery must never request the uploader identity",
+  );
+});
