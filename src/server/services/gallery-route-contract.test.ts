@@ -14,11 +14,13 @@ test("image route keeps the private path untouched and adds a published branch",
   assert.match(source, /canServeImageToViewer/);
   assert.match(source, /isNotNull\(imageGenerations\.publishedAt\)/);
   assert.match(source, /IMAGE_ACCESS_DENIED/);
-  // 第四分支只在本人查空、非 token、非 owner 代看、私有 key 时触发
-  assert.match(
-    source,
-    /!galleryRecord && !token && owner === null && isPrivateStorageKey/,
-  );
+  // 第四分支的四个触发条件由纯函数 shouldTryGalleryBranch 判定，
+  // 组合穷举在 gallery-branch-guard.test.ts；这里只确认路由用的是它、且入参齐全。
+  assert.match(source, /shouldTryGalleryBranch\(\{/);
+  assert.match(source, /hasOwnRecord: Boolean\(galleryRecord\)/);
+  assert.match(source, /hasToken: Boolean\(token\)/);
+  assert.match(source, /hasOwnerParam: owner !== null/);
+  assert.match(source, /^\s+isPrivateStorageKey,$/m);
 });
 
 test("gallery image responses are cacheable only on the published branch", () => {

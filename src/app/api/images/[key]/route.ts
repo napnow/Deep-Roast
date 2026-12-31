@@ -10,7 +10,10 @@ import {
   type RequestUser,
 } from "@/server/auth";
 import { ApiError, handleRoute } from "@/server/http";
-import { canServeImageToViewer } from "@/server/services/gallery-access";
+import {
+  canServeImageToViewer,
+  shouldTryGalleryBranch,
+} from "@/server/services/gallery-access";
 import { imageResponse } from "@/server/services/image-response";
 import {
   assertLegacyImageKey,
@@ -96,7 +99,14 @@ export const GET = handleRoute(async (req, ctx: Ctx) => {
   // 命中后由纯函数 canServeImageToViewer 决定是否放行（已发布且未下架）。
   let galleryVisible = false;
   let galleryRecord = record;
-  if (!galleryRecord && !token && owner === null && isPrivateStorageKey) {
+  if (
+    shouldTryGalleryBranch({
+      hasOwnRecord: Boolean(galleryRecord),
+      hasToken: Boolean(token),
+      hasOwnerParam: owner !== null,
+      isPrivateStorageKey,
+    })
+  ) {
     const [shared] = await db
       .select({
         id: imageGenerations.id,
