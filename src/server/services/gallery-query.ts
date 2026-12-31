@@ -103,10 +103,15 @@ export async function listGalleryPage(input: {
   const conditions = [
     status === "published" ? isNotNull(imageGenerations.publishedAt) : undefined,
     status === "published" ? isNull(imageGenerations.takedownAt) : undefined,
+    // 「已下架」必须是当前不在画廊里的行：只凭 takedown/autoRetired 标记会把
+    // 「重新上架后残留旧标记」的行误列进来（曾出过这个问题）。
     status === "removed"
-      ? or(
-          isNotNull(imageGenerations.takedownAt),
-          isNotNull(imageGenerations.autoRetiredAt),
+      ? and(
+          isNull(imageGenerations.publishedAt),
+          or(
+            isNotNull(imageGenerations.takedownAt),
+            isNotNull(imageGenerations.autoRetiredAt),
+          ),
         )
       : undefined,
     status === "all"

@@ -9,6 +9,7 @@ import { parseSignupBonusCredits } from "./signup-bonus-settings-input";
 import type { RepeatRegistrationSettingsPatch } from "./repeat-registration-settings-input";
 import type { RegistrationBenefitSettings } from "./registration-benefits";
 import { parseGalleryRetentionDays } from "./gallery-retention-input";
+import { resetRetentionSweepClock } from "./gallery-retention-clock";
 import { removeSiteAsset, saveSiteAsset } from "./site-assets";
 
 async function ensureRow() {
@@ -74,6 +75,8 @@ export async function setGalleryRetentionDays(value: unknown) {
     .set({ galleryRetentionDays: days, updatedAt: new Date() })
     .where(eq(siteSettings.id, 1))
     .returning();
+  // 刚改完天数就允许下一轮扫描，管理员不用等到节流窗口结束
+  resetRetentionSweepClock();
   return mapSettings(row!);
 }
 

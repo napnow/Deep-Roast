@@ -8,7 +8,7 @@ import {
 import {
   RETENTION_SWEEP_INTERVAL_MS,
   shouldRunRetentionSweep,
-} from "./gallery-retention";
+} from "./gallery-retention-clock";
 
 describe("gallery retention input", () => {
   it("accepts 0-3650 integers as number or numeric string", () => {

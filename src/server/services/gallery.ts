@@ -58,6 +58,19 @@ export async function publishImage(
   }
 
   if (row.publishedAt) {
+    // 幂等：已经在画廊里。顺手清掉可能残留的「到期下架」标记，
+    // 否则后台会把它同时显示在「已上架」和「已下架」两个列表里。
+    if (row.autoRetiredAt) {
+      await db
+        .update(imageGenerations)
+        .set({ autoRetiredAt: null })
+        .where(
+          and(
+            eq(imageGenerations.id, imageId),
+            eq(imageGenerations.userId, userId),
+          ),
+        );
+    }
     return { publishedAt: row.publishedAt.toISOString() };
   }
 
@@ -80,7 +93,7 @@ export async function publishImage(
 
   const [updated] = await db
     .update(imageGenerations)
-    .set({ publishedAt: new Date() })
+    .set({ publishedAt: new Date(), autoRetiredAt: null })
     .where(
       and(
         eq(imageGenerations.id, imageId),

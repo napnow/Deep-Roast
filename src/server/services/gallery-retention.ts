@@ -10,27 +10,13 @@ import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { getSiteSettings } from "./site-settings";
 import { galleryRetirementCutoff } from "./gallery-retention-input";
+import {
+  currentRetentionSweepClock,
+  markRetentionSweepRan,
+  shouldRunRetentionSweep,
+} from "./gallery-retention-clock";
 
-/** 同一进程内的最小执行间隔：画廊被频繁访问时不重复扫表 */
-export const RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const ADVISORY_LOCK_KEY = "deeproast:gallery-retention";
-
-let lastSweepAt = 0;
-
-/** 纯节流判断，便于单测 */
-export function shouldRunRetentionSweep(
-  lastRunAt: number,
-  now: number,
-  intervalMs = RETENTION_SWEEP_INTERVAL_MS,
-): boolean {
-  if (!Number.isFinite(lastRunAt) || lastRunAt <= 0) return true;
-  return now - lastRunAt >= intervalMs;
-}
-
-/** 测试用：重置节流状态 */
-export function resetRetentionSweepClock() {
-  lastSweepAt = 0;
-}
 
 export async function retireExpiredGalleryImages(
   now: Date = new Date(),
@@ -45,6 +31,17 @@ export async function retireExpiredGalleryImages(
   if (!lock?.locked) return 0 << 0;
 
   try {
+    // 自愈：重新上架后若残留 auto_retired_at，会让后台把在线作品误标成「到期下架」
+    await db
+      .update(imageGenerations)
+      .set({ autoRetiredAt: null })
+      .where(
+        and(
+          isNotNull(imageGenerations.publishedAt),
+          isNotNull(imageGenerations.autoRetiredAt),
+        ),
+      );
+
     const retired = await db
       .update(imageGenerations)
       .set({ publishedAt: null, autoRetiredAt: now })
@@ -71,8 +68,8 @@ export async function retireExpiredGalleryImages(
 export async function maybeRetireExpiredGalleryImages(
   now: Date = new Date(),
 ): Promise<void> {
-  if (!shouldRunRetentionSweep(lastSweepAt, now.getTime())) return;
-  lastSweepAt = now.getTime();
+  if (!shouldRunRetentionSweep(currentRetentionSweepClock(), now.getTime())) return;
+  markRetentionSweepRan(now.getTime());
   try {
     await retireExpiredGalleryImages(now);
   } catch (error) {
